@@ -22,19 +22,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p delivery
-          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" \
-            --jq 'map(select(.draft == true and (.assets | length) > 0)) | sort_by(.created_at) | last')"
-          asset_url="$(jq -r '.assets[0].url' <<<"$release_json")"
-          asset_name="$(jq -r '.assets[0].name' <<<"$release_json")"
-          test -n "$asset_url"
-          test -n "$asset_name"
-          curl -L --fail --retry 4 --retry-delay 2 \
-            -H 'Accept: application/octet-stream' \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            "$asset_url" -o "delivery/$asset_name"
-          actual="$(sha256sum "delivery/$asset_name" | awk '{print $1}')"
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" \
+            --jq 'map(select(.draft == true and (.assets | length) > 0)) | sort_by(.created_at) | last | .tag_name')"
+          test -n "$tag"
+          test "$tag" != "null"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.ipa' --dir delivery
+          ipa="$(find delivery -maxdepth 1 -type f -name '*.ipa' -print -quit)"
+          test -n "$ipa"
+          actual="$(sha256sum "$ipa" | awk '{print $1}')"
           test "$actual" = "$EXPECTED_SHA256"
-          printf 'IPA_FILENAME=%s\n' "$asset_name"
+          printf 'IPA_FILENAME=%s\n' "$(basename "$ipa")"
           printf 'IPA_SHA256=%s\n' "$actual"
 
       - name: Upload short-lived IPA artifact
