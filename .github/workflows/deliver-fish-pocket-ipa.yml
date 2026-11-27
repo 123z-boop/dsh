@@ -1,0 +1,47 @@
+name: Deliver Fish Pocket IPA Artifact
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - .github/workflows/deliver-fish-pocket-ipa.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download latest draft IPA release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA256: 27417f057f29f1e660f694418da4473efb8e7e1564fe4feabf8798671093207e
+        run: |
+          set -euo pipefail
+          mkdir -p delivery
+          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" \
+            --jq 'map(select(.draft == true and (.assets | length) > 0)) | sort_by(.created_at) | last')"
+          asset_url="$(jq -r '.assets[0].url' <<<"$release_json")"
+          asset_name="$(jq -r '.assets[0].name' <<<"$release_json")"
+          test -n "$asset_url"
+          test -n "$asset_name"
+          curl -L --fail --retry 4 --retry-delay 2 \
+            -H 'Accept: application/octet-stream' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "$asset_url" -o "delivery/$asset_name"
+          actual="$(sha256sum "delivery/$asset_name" | awk '{print $1}')"
+          test "$actual" = "$EXPECTED_SHA256"
+          printf 'IPA_FILENAME=%s\n' "$asset_name"
+          printf 'IPA_SHA256=%s\n' "$actual"
+
+      - name: Upload short-lived IPA artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: FishPocketVoice-import-ipa
+          path: delivery/*.ipa
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
