@@ -55,6 +55,15 @@ jobs:
         working-directory: fish-pocket
         run: bash scripts/build-import-ipa.sh
 
+      - name: Upload short-lived IPA artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: FishPocketVoice-import-ipa
+          path: fish-pocket/01_iPhone安装包/*-import.ipa
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Save IPA to draft release
         env:
           GH_TOKEN: ${{ github.token }}
