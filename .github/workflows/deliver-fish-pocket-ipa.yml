@@ -15,23 +15,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Download latest draft IPA release
+      - name: Download exact draft IPA asset
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SHA256: 27417f057f29f1e660f694418da4473efb8e7e1564fe4feabf8798671093207e
+          IPA_FILENAME: FishPocketVoice-v1.2.2-build12-20261127T134210Z-GnA9G2-import.ipa
+          IPA_ASSET_ID: "800653873"
         run: |
           set -euo pipefail
           mkdir -p delivery
-          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" \
-            --jq 'map(select(.draft == true and (.assets | length) > 0)) | sort_by(.created_at) | last | .tag_name')"
-          test -n "$tag"
-          test "$tag" != "null"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.ipa' --dir delivery
-          ipa="$(find delivery -maxdepth 1 -type f -name '*.ipa' -print -quit)"
-          test -n "$ipa"
+          ipa="delivery/$IPA_FILENAME"
+          gh api -H 'Accept: application/octet-stream' \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$IPA_ASSET_ID" > "$ipa"
           actual="$(sha256sum "$ipa" | awk '{print $1}')"
           test "$actual" = "$EXPECTED_SHA256"
-          printf 'IPA_FILENAME=%s\n' "$(basename "$ipa")"
+          printf 'IPA_FILENAME=%s\n' "$IPA_FILENAME"
           printf 'IPA_SHA256=%s\n' "$actual"
 
       - name: Upload short-lived IPA artifact
