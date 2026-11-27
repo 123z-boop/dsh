@@ -1,0 +1,101 @@
+name: Build Fish Pocket iPhone IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - fish-pocket.patch
+      - ipa-delivery-cert.pem
+      - .github/workflows/build-fish-pocket-ipa.yml
+
+permissions:
+  contents: write
+  statuses: write
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Report build started
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" --silent \
+            -f state=pending -f context=fish-pocket-ipa \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - uses: actions/checkout@v5
+        with:
+          path: build-input
+          persist-credentials: false
+
+      - uses: actions/checkout@v5
+        with:
+          repository: imsai-sh/fish-pocket
+          ref: f43b35de861d2b4ca25b35606e55cbb29904e75c
+          path: fish-pocket
+          persist-credentials: false
+
+      - name: Apply the voice reminder changes
+        working-directory: fish-pocket
+        run: git apply "$GITHUB_WORKSPACE/build-input/fish-pocket.patch"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: fish-pocket/engine/package-lock.json
+
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+      - name: Build iPhoneOS IPA
+        working-directory: fish-pocket
+        run: bash scripts/build-import-ipa.sh
+
+      - name: Save IPA to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          set -- fish-pocket/01_iPhone安装包/*-import.ipa
+          test "$#" -eq 1
+          test -f "$1"
+          ipa="$1"
+          tag="fish-pocket-voice-ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          result="$(gh release create "$tag" "$ipa" --repo "$GITHUB_REPOSITORY" \
+            --draft --target "$GITHUB_SHA" --title "Fish Pocket Voice v1 IPA" \
+            --notes "iPhoneOS ARM64 import IPA for signing with your own installation tool.")"
+          printf 'IPA_DRAFT_RELEASE=%s\n' "$result"
+          printf 'IPA_SHA256=%s\n' "$(shasum -a 256 "$ipa" | awk '{print $1}')"
+          printf 'IPA_BYTES=%s\n' "$(wc -c < "$ipa" | tr -d '[:space:]')"
+          printf 'IPA_FILENAME=%s\n' "$(basename "$ipa")"
+          asset="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=25" \
+            --jq ".[] | select(.tag_name == \"$tag\") | .assets[] | .url" || true)"
+          if [[ -n "$asset" ]]; then
+            headers="$(mktemp)"
+            curl -sS --max-time 12 -D "$headers" -o /dev/null \
+              -H 'Accept: application/octet-stream' -H "Authorization: Bearer $GH_TOKEN" "$asset" || true
+            url="$(grep -i '^location:' "$headers" | head -n 1 | cut -d ' ' -f 2- | tr -d '\r' || true)"
+            if [[ "$url" == https://* ]]; then
+              envelope="$(printf '%s' "$url" | openssl cms -encrypt -binary -aes256 -outform DER \
+                build-input/ipa-delivery-cert.pem | base64 | tr -d '\r\n')"
+              printf 'IPA_DOWNLOAD_ENVELOPE=%s\n' "$envelope"
+            fi
+          fi
+
+      - name: Report build result
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RESULT: ${{ job.status }}
+        run: |
+          case "$BUILD_RESULT" in
+            success|failure) state="$BUILD_RESULT" ;;
+            *) state=error ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" --silent \
+            -f state="$state" -f context=fish-pocket-ipa \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

@@ -1,0 +1,1357 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 663235a..7dd03d4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -191,7 +191,7 @@ Agent 用的 `browser` 工具有哪些动作、各要什么参数、给模型看
+ 
+ ## 快捷指令和 Siri
+ 
+-App 给系统提供五个操作：新对话、打开 Bot、打开 Mini App、打开网页版、查看余额。用户装好 App 就能在「快捷指令」里看到，也能对 Siri 说，不用设置。
++App 给系统提供新对话、打开 Bot、打开 Mini App、打开网页版、查看余额和新建提醒。新建提醒使用「设置 → Siri 提醒」的开关，沿用「本机能力」里的提醒事项授权和写入设置。
+ 
+ - 操作在 `app/DshIOS/ShortcutIntents.swift`，「新对话」「打开 Mini App」「打开网页版」在 `app/Shared`（小组件和控制中心也用）。「打开 Mini App」「打开网页版」也是把它们放到主屏幕、点开不经过网页的办法之一（见 Mini Apps 一节的「放到主屏幕」）。Siri 说法和「快捷指令」首页的格子在 `app/DshIOS/AppShortcuts.swift`，说法的译文在 `app/DshIOS/AppShortcuts.xcstrings`，`scripts/sync-strings.sh` 不管它，要手动补齐各语言；每句说法都必须带上 App 名。
+ - Bot 和 Mini App 的列表来自 App Group 里 App 写好的文件（`Share/targets.json`、`mini-apps.json`），系统读它们不需要引擎。列表变了要调 `DshShortcuts.updateAppShortcutParameters()`，Siri 才认得新名字。
+diff --git a/PRIVACY.md b/PRIVACY.md
+index 335bf28..b520f96 100644
+--- a/PRIVACY.md
++++ b/PRIVACY.md
+@@ -20,6 +20,8 @@ Fish Pocket 是独立的开源社区项目，与深度求索（DeepSeek）不存
+ 
+ 你授权过的本机数据（日历、提醒事项、通讯录、健康、位置、照片、音乐资料库等）不会被 App 另存一份，每次用到都是现读。例外是你明确交给智能体的文件：从照片里导出的那一张、你在文件选择器里选中的那几个，会拷一份进工作区，留到被删除为止。增、删、改默认直接执行，不会每次问你——想让它每次停下来问，或者干脆设成只读，都在「探索 → 连接器 → 本机能力」（iOS 17 的 iPad 上在侧边栏）中按项设置。App 只在本机留一份使用记录：哪项能力、什么操作、什么时候、调用方自报的名字，最近若干条，可以在同一页里查看和清空。
+ 
++开启「Siri 提醒」后，由 Siri 或系统快捷指令收集提醒内容和时间，Fish Pocket 把收到的信息直接写入系统「提醒事项」。成功写入会和其他本机操作一样记在本机使用记录中。
++
+ ### 会发送到第三方的内容
+ 
+ 以下连接都是你使用相应功能时才发生，数据直接发给对方，不经过我们：
+@@ -75,6 +77,8 @@ For the widgets, the app writes session titles, their status and the current wor
+ 
+ Device data you have allowed (Calendar, Reminders, Contacts, Health, Location, Photos, your music library and the like) is never copied into the app’s own storage; it is read fresh each time it is used. The exception is a file you hand to the agent yourself: a picture exported from Photos, or files you choose in the file picker, are copied into the workspace and stay there until deleted. Adding, changing and deleting go ahead without asking by default; you can set any capability to ask every time, or to read-only, under Explore › Connectors › Device capabilities (in the sidebar on an iPad before iOS 18). The app keeps one local record of that use — which capability, which operation, when, and the name the caller gave for itself — for the most recent entries only. You can read and clear it on the same screen.
+ 
++With Siri Reminders enabled, Siri or Shortcuts collects the reminder title and time, and Fish Pocket writes those details directly to the Reminders app. Successful saves are recorded in the on-device capability history.
++
+ ### What is sent to third parties
+ 
+ These connections happen only when you use the related feature, and the data goes directly to that party, not through us:
+diff --git a/README.md b/README.md
+index 904e8da..2af1b01 100644
+--- a/README.md
++++ b/README.md
+@@ -170,6 +170,22 @@ cd fish-pocket && scripts/run-sim.sh
+ DEVELOPMENT_TEAM=<你的团队 ID> scripts/run-device.sh
+ ```
+ 
++### 锁屏 Siri 提醒测试版
++
++如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `iPhone IPA for import`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。生成的 `*-import.ipa` 是供重新签名的 iPhone 真机包，版本管理沿用 `01_iPhone安装包`。
++
++在装有 Xcode 27.2 的 Mac 上，先在 Xcode 登录可为目标 iPhone 签名的开发者团队，并登记这台 iPhone。然后从项目目录导出签名 IPA。
++
++```bash
++DEVELOPMENT_TEAM=你的团队ID bash scripts/export-siri-reminders-ipa.sh
++```
++
++脚本会检查 IPA 内是否包含 iPhone 真机应用、有效代码签名和测试设备的签名描述文件，然后把带版本号和构建号的 `FishPocketVoice-*.ipa` 放进 `01_iPhone安装包`。如需核对指定的 iPhone，可在命令前加上 `FISH_POCKET_DEVICE_UDID=你的设备UDID`。这一版显示为 **Fish Pocket Voice**，可以和原版一起安装。
++
++安装时把已登记的 iPhone 连到 Mac，在 Apple Configurator 中选中设备，然后用「添加 → App → 从我的 Mac 选取」选择签名 IPA。
++
++安装后打开「设置 → Siri 提醒」，打开开关，再从这一页进入「本机能力」，给「提醒事项」授权并确认写入方式是「直接执行」。在 iPhone 设置中允许锁定时使用 Siri，锁屏后说「嘿 Siri，用 Fish Pocket Voice 新建提醒」，再按提示说「交电费」和「明天早上九点」。核对 Siri 的答复与系统「提醒事项」中新增的标题和时间。
++
+ ## 怎么做到的
+ 
+ iOS 不允许 App 创建子进程，也不允许运行下载的二进制。所以这里不模拟 Linux 虚拟机，而是把 Node、Python 这些运行时以原生代码嵌进 App，再用 DSH 自己的服务接缝换掉“执行世界”。引擎文件一行都没改。
+diff --git a/app/DshIOS/AppShortcuts.swift b/app/DshIOS/AppShortcuts.swift
+index 4bc1e35..9c32e07 100644
+--- a/app/DshIOS/AppShortcuts.swift
++++ b/app/DshIOS/AppShortcuts.swift
+@@ -54,5 +54,11 @@ struct DshShortcuts: AppShortcutsProvider {
+             shortTitle: "查看余额",
+             systemImageName: "creditcard"
+         )
++        AppShortcut(
++            intent: CreateSiriReminderIntent(),
++            phrases: ["用 \(.applicationName) 新建提醒"],
++            shortTitle: "新建提醒",
++            systemImageName: "checklist"
++        )
+     }
+ }
+diff --git a/app/DshIOS/AppShortcuts.xcstrings b/app/DshIOS/AppShortcuts.xcstrings
+index 14215b6..4f24dc0 100644
+--- a/app/DshIOS/AppShortcuts.xcstrings
++++ b/app/DshIOS/AppShortcuts.xcstrings
+@@ -1,6 +1,40 @@
+ {
+   "sourceLanguage" : "zh-Hans",
+   "strings" : {
++    "用 ${applicationName} 新建提醒" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Create a reminder with ${applicationName}"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Crea un recordatorio con ${applicationName}"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "${applicationName} でリマインダーを作成"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "${applicationName}에서 미리 알림 만들기"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "用 ${applicationName} 新增提醒事項"
++          }
++        }
++      }
++    },
+     "${applicationName} 新对话" : {
+       "localizations" : {
+         "en" : {
+diff --git a/app/DshIOS/SiriReminderIntent.swift b/app/DshIOS/SiriReminderIntent.swift
+new file mode 100644
+index 0000000..9835eee
+--- /dev/null
++++ b/app/DshIOS/SiriReminderIntent.swift
+@@ -0,0 +1,67 @@
++import AppIntents
++import EventKit
++import Foundation
++
++enum SiriReminderPreferences {
++    static let enabledKey = "siriRemindersEnabled"
++}
++
++/// Runs without a window or a running DSH engine so Siri can use it on the lock screen.
++struct CreateSiriReminderIntent: AppIntent {
++    static let title: LocalizedStringResource = "新建提醒"
++    static let description = IntentDescription("用 Siri 或快捷指令在系统提醒事项中新增一条定时提醒。")
++    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
++
++    @available(iOS 26.0, *)
++    static var supportedModes: IntentModes { .background }
++
++    @Parameter(title: "提醒内容", requestValueDialog: "需要提醒你什么？")
++    var reminderTitle: String
++
++    @Parameter(title: "提醒时间", kind: .dateTime, requestValueDialog: "什么时候提醒你？")
++    var dueDate: Date
++
++    static var parameterSummary: some ParameterSummary {
++        Summary("在 \(\.$dueDate) 提醒我 \(\.$reminderTitle)")
++    }
++
++    func perform() async throws -> some IntentResult & ProvidesDialog {
++        guard UserDefaults.standard.bool(forKey: SiriReminderPreferences.enabledKey) else {
++            throw SiriReminderError.disabled
++        }
++        guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else {
++            throw SiriReminderError.permissionRequired
++        }
++        guard DshNativeWritePolicyFor("reminders") == .direct else {
++            throw SiriReminderError.directWriteRequired
++        }
++
++        let title = reminderTitle.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !title.isEmpty else { throw SiriReminderError.emptyTitle }
++        guard dueDate > .now else { throw SiriReminderError.pastDate }
++        try Task.checkCancellation()
++
++        let saved: Bool = await withCheckedContinuation { continuation in
++            DshNativeCreateReminderFromShortcut(title, dueDate) { saved in
++                continuation.resume(returning: saved)
++            }
++        }
++        guard saved else { throw SiriReminderError.saveFailed }
++        return .result(dialog: "已添加提醒。")
++    }
++}
++
++private enum SiriReminderError: Error, CustomLocalizedStringResourceConvertible {
++    case disabled, permissionRequired, directWriteRequired, emptyTitle, pastDate, saveFailed
++
++    var localizedStringResource: LocalizedStringResource {
++        switch self {
++        case .disabled: "请先在 Fish Pocket 设置中开启「Siri 提醒」。"
++        case .permissionRequired: "请先在 Fish Pocket 的「本机能力」中授权提醒事项。"
++        case .directWriteRequired: "请打开 Fish Pocket 处理提醒，或在「本机能力」中允许直接写入提醒事项。"
++        case .emptyTitle: "请说出要提醒的内容。"
++        case .pastDate: "请选择将来的提醒时间。"
++        case .saveFailed: "无法保存提醒。请检查提醒事项权限和默认列表。"
++        }
++    }
++}
+diff --git a/app/DshIOS/Views/SettingsView.swift b/app/DshIOS/Views/SettingsView.swift
+index 22453f5..e4cbb2c 100644
+--- a/app/DshIOS/Views/SettingsView.swift
++++ b/app/DshIOS/Views/SettingsView.swift
+@@ -115,6 +115,9 @@ private struct SettingsList: View {
+                 NavigationLink { VoiceInputSettingsPage() } label: {
+                     row("语音输入", "mic", VoicePreferences.shared.source == .volcengine && !VolcSpeech.shared.configured ? String(localized: "未设置") : VoicePreferences.shared.source.title)
+                 }
++                NavigationLink { SiriReminderSettingsPage() } label: {
++                    row("Siri 提醒", "checklist")
++                }
+                 NavigationLink { ReadAloudSettingsPage() } label: {
+                     row("朗读", "speaker.wave.2", readingSummary)
+                 }
+diff --git a/app/DshIOS/Views/ShortcutsGuidePage.swift b/app/DshIOS/Views/ShortcutsGuidePage.swift
+index e7b632e..8e9ae76 100644
+--- a/app/DshIOS/Views/ShortcutsGuidePage.swift
++++ b/app/DshIOS/Views/ShortcutsGuidePage.swift
+@@ -71,13 +71,14 @@ struct ShortcutsGuidePage: View {
+         var id: String { icon }
+     }
+ 
+-    /// The same five, in the same words and order, as `DshShortcuts`.
++    /// The same actions, in the same order, as `DshShortcuts`.
+     private let actionList = [
+         Action(icon: "square.and.pencil", title: "新对话", detail: "打开一个新对话，可以带上一段草稿。"),
+         Action(icon: "person.crop.circle", title: "打开 Bot", detail: "直接进入和某个 Bot 的聊天。"),
+         Action(icon: "square.on.circle", title: "打开 Mini App", detail: "全屏打开某个 Mini App。"),
+         Action(icon: "globe", title: "打开网页版", detail: "直接进入网页版。"),
+         Action(icon: "creditcard", title: "查看余额", detail: "打开余额页面。"),
++        Action(icon: "checklist", title: "新建提醒", detail: "开启「Siri 提醒」后，可以用 Siri 新建定时提醒。"),
+     ]
+ 
+     private var actions: some View {
+diff --git a/app/DshIOS/Views/SiriReminderSettingsPage.swift b/app/DshIOS/Views/SiriReminderSettingsPage.swift
+new file mode 100644
+index 0000000..29cc833
+--- /dev/null
++++ b/app/DshIOS/Views/SiriReminderSettingsPage.swift
+@@ -0,0 +1,28 @@
++import SwiftUI
++
++struct SiriReminderSettingsPage: View {
++    @AppStorage(SiriReminderPreferences.enabledKey) private var enabled = false
++
++    private var appName: String {
++        Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Fish Pocket"
++    }
++
++    var body: some View {
++        List {
++            Section {
++                Toggle("允许锁屏时用 Siri 新建提醒", isOn: $enabled)
++                NavigationLink("本机能力") { NativeCapabilitiesView() }
++            } footer: {
++                Text("在「本机能力」中授权提醒事项，并将提醒事项的写入方式设为「直接执行」。")
++            }
++            Section {
++                Text("在 iPhone 设置中开启「锁定时允许使用 Siri」，然后对 Siri 说「用 \(appName) 新建提醒」。按 Siri 的提示说出提醒内容和时间。")
++            } header: {
++                Text("锁屏时怎么用")
++            }
++        }
++        .listStyle(.insetGrouped)
++        .navigationTitle("Siri 提醒")
++        .navigationBarTitleDisplayMode(.inline)
++    }
++}
+diff --git a/app/Shared/Localizable.xcstrings b/app/Shared/Localizable.xcstrings
+index 1d4d64d..1e1658e 100644
+--- a/app/Shared/Localizable.xcstrings
++++ b/app/Shared/Localizable.xcstrings
+@@ -1,6 +1,686 @@
+ {
+   "sourceLanguage" : "zh-Hans",
+   "strings" : {
++    "新建提醒" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Create Reminder"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Crear recordatorio"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "リマインダーを作成"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "미리 알림 만들기"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "新增提醒事項"
++          }
++        }
++      }
++    },
++    "用 Siri 或快捷指令在系统提醒事项中新增一条定时提醒。" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Use Siri or Shortcuts to create a timed reminder in the Reminders app."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Usa Siri o Atajos para crear un recordatorio con fecha y hora en Recordatorios."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Siri またはショートカットで「リマインダー」に日時を指定した項目を作成します。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Siri 또는 단축어로 미리 알림 앱에 시간이 지정된 항목을 추가합니다."
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "使用 Siri 或「捷徑」在系統的「提醒事項」中新增一筆定時提醒。"
++          }
++        }
++      }
++    },
++    "提醒内容" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Reminder Title"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Contenido del recordatorio"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "リマインダーの内容"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "미리 알림 내용"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "提醒內容"
++          }
++        }
++      }
++    },
++    "提醒时间" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Reminder Time"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Fecha y hora del recordatorio"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "リマインダーの日時"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "미리 알림 시간"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "提醒時間"
++          }
++        }
++      }
++    },
++    "需要提醒你什么？" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "What should I remind you about?"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "¿Qué quieres que te recuerde?"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "何をリマインドしますか？"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "무엇을 알려 드릴까요?"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "要提醒你什麼？"
++          }
++        }
++      }
++    },
++    "什么时候提醒你？" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "When should I remind you?"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "¿Cuándo quieres que te lo recuerde?"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "いつリマインドしますか？"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "언제 알려 드릴까요?"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "要在什麼時候提醒你？"
++          }
++        }
++      }
++    },
++    "在 ${dueDate} 提醒我 ${reminderTitle}" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Remind me about ${reminderTitle} at ${dueDate}"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Recuérdame ${reminderTitle} el ${dueDate}"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "${dueDate}に${reminderTitle}をリマインド"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "${dueDate}에 ${reminderTitle} 알리기"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "在 ${dueDate} 提醒我 ${reminderTitle}"
++          }
++        }
++      }
++    },
++    "已添加提醒。" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Reminder added."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Recordatorio añadido."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "リマインダーを追加しました。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "미리 알림을 추가했어요."
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "已新增提醒事項。"
++          }
++        }
++      }
++    },
++    "请先在 Fish Pocket 设置中开启「Siri 提醒」。" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Turn on Siri Reminders in Fish Pocket settings first."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Activa primero Recordatorios con Siri en los ajustes de Fish Pocket."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "先に Fish Pocket の設定で「Siri リマインダー」をオンにしてください。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "먼저 Fish Pocket 설정에서 ‘Siri 미리 알림’을 켜 주세요."
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "請先在 Fish Pocket 設定中開啟「Siri 提醒」。"
++          }
++        }
++      }
++    },
++    "请先在 Fish Pocket 的「本机能力」中授权提醒事项。" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Allow Reminders access under Device Capabilities in Fish Pocket first."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Primero, permite el acceso a Recordatorios en Funciones del dispositivo de Fish Pocket."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "先に Fish Pocket の「デバイス機能」でリマインダーへのアクセスを許可してください。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "먼저 Fish Pocket의 ‘기기 기능’에서 미리 알림 접근을 허용해 주세요."
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "請先在 Fish Pocket 的「本機能力」中授權存取提醒事項。"
++          }
++        }
++      }
++    },
++    "请打开 Fish Pocket 处理提醒，或在「本机能力」中允许直接写入提醒事项。" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Open Fish Pocket to handle this reminder, or allow direct writes for Reminders under Device Capabilities."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Abre Fish Pocket para gestionar el recordatorio o permite escribir directamente en Recordatorios desde Funciones del dispositivo."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Fish Pocket を開いてリマインダーを処理するか、「デバイス機能」でリマインダーへの直接書き込みを許可してください。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Fish Pocket을 열어 미리 알림을 처리하거나 ‘기기 기능’에서 미리 알림의 직접 쓰기를 허용해 주세요."
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "請開啟 Fish Pocket 處理這筆提醒，或在「本機能力」中允許直接寫入提醒事項。"
++          }
++        }
++      }
++    },
++    "请说出要提醒的内容。" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Say what you’d like to be reminded about."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Di qué quieres que te recuerde."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "リマインドする内容を話してください。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "알려 드릴 내용을 말해 주세요."
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "請說出要提醒的內容。"
++          }
++        }
++      }
++    },
++    "请选择将来的提醒时间。" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Choose a reminder time in the future."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Elige una fecha y hora futuras para el recordatorio."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "リマインダーには現在より後の日時を選んでください。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "현재 이후의 시간을 선택해 주세요."
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "請選擇未來的提醒時間。"
++          }
++        }
++      }
++    },
++    "无法保存提醒。请检查提醒事项权限和默认列表。" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Couldn’t save the reminder. Check Reminders access and the default list."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "No se pudo guardar el recordatorio. Comprueba el acceso a Recordatorios y la lista por omisión."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "リマインダーを保存できませんでした。アクセス権限とデフォルトのリストを確認してください。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "미리 알림을 저장할 수 없어요. 접근 권한과 기본 목록을 확인해 주세요."
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "無法儲存提醒。請檢查提醒事項權限與預設列表。"
++          }
++        }
++      }
++    },
++    "Siri 提醒" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Siri Reminders"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Recordatorios con Siri"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Siri リマインダー"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Siri 미리 알림"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Siri 提醒"
++          }
++        }
++      }
++    },
++    "允许锁屏时用 Siri 新建提醒" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Allow Siri to create reminders while locked"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Permitir que Siri cree recordatorios con el iPhone bloqueado"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "ロック中に Siri でリマインダーを作成"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "잠겨 있을 때 Siri로 미리 알림 만들기 허용"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "允許在鎖定時用 Siri 新增提醒"
++          }
++        }
++      }
++    },
++    "在「本机能力」中授权提醒事项，并将提醒事项的写入方式设为「直接执行」。" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Under Device Capabilities, allow Reminders access and set its write policy to Direct."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "En Funciones del dispositivo, permite el acceso a Recordatorios y elige la escritura directa."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "「デバイス機能」でリマインダーへのアクセスを許可し、書き込み方法を「直接実行」に設定してください。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "‘기기 기능’에서 미리 알림 접근을 허용하고 쓰기 방식을 ‘바로 실행’으로 설정해 주세요."
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "在「本機能力」中授權存取提醒事項，再將提醒事項的寫入方式設為「直接執行」。"
++          }
++        }
++      }
++    },
++    "在 iPhone 设置中开启「锁定时允许使用 Siri」，然后对 Siri 说「用 %@ 新建提醒」。按 Siri 的提示说出提醒内容和时间。" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Turn on Allow Siri When Locked in iPhone Settings. Then ask Siri to “Create a reminder with %@.” When prompted, say what to remember and when."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Activa «Permitir con dispositivo bloqueado» para Siri en los ajustes del iPhone. Después dile «Crea un recordatorio con %@». Di el contenido y la hora cuando Siri te los pida."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "iPhone の設定で「ロック中に Siri を許可」をオンにし、Siri に「%@ でリマインダーを作成」と話しかけます。Siri の質問に答えて内容と日時を伝えてください。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "iPhone 설정에서 ‘잠겨 있는 동안 Siri 허용’을 켠 다음 Siri에게 ‘%@에서 미리 알림 만들기’라고 말하세요. Siri가 물으면 내용과 시간을 알려 주세요."
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "在 iPhone 設定中開啟允許在鎖定時使用 Siri 的選項，然後對 Siri 說「用 %@ 新增提醒事項」。依照 Siri 的提示說出提醒內容和時間。"
++          }
++        }
++      }
++    },
++    "锁屏时怎么用" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Using Siri While Locked"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Uso con el iPhone bloqueado"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "ロック中の使い方"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "잠겨 있을 때 사용하는 방법"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "鎖定時如何使用"
++          }
++        }
++      }
++    },
++    "开启「Siri 提醒」后，可以用 Siri 新建定时提醒。" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Turn on Siri Reminders to create timed reminders by voice."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Activa Recordatorios con Siri para crear recordatorios con fecha y hora por voz."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "「Siri リマインダー」をオンにすると、声で日時を指定してリマインダーを作成できます。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "‘Siri 미리 알림’을 켜면 음성으로 시간이 지정된 미리 알림을 만들 수 있어요."
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "開啟「Siri 提醒」後，就能用 Siri 新增定時提醒。"
++          }
++        }
++      }
++    },
+     "" : {
+       "shouldTranslate" : false
+     },
+@@ -126750,4 +127430,4 @@
+     }
+   },
+   "version" : "1.0"
+-}
+\ No newline at end of file
++}
+diff --git a/app/project.yml b/app/project.yml
+index 05a97b6..4a56cdc 100644
+--- a/app/project.yml
++++ b/app/project.yml
+@@ -31,6 +31,8 @@ settings:
+     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
+     SWIFT_EMIT_LOC_STRINGS: YES
+     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
++    DSH_BUNDLE_ID: com.wsw.dsh-ios
++    DSH_APP_DISPLAY_NAME: Fish Pocket
+     # The container the app and the widget extension share (widget snapshot). Rename it with the bundle ID.
+     DSH_APP_GROUP: group.com.wsw.dsh-ios
+     # The app's link scheme (Shared/DshLink.swift): every link the app makes uses it, the widgets and
+@@ -158,7 +160,7 @@ targets:
+     info:
+       path: DshIOS/Info.plist
+       properties:
+-        CFBundleDisplayName: Fish Pocket
++        CFBundleDisplayName: $(DSH_APP_DISPLAY_NAME)
+         CFBundleShortVersionString: $(MARKETING_VERSION)
+         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+         # The fallback when none of the reader's languages is translated: English, not the Chinese source.
+@@ -234,7 +236,7 @@ targets:
+         # fishpocket://session/<id>, fishpocket://new and the rest (Shared/DshLink.swift); `dsh` only
+         # for old links. An empty legacy scheme (a test build) registers nothing.
+         CFBundleURLTypes:
+-          - CFBundleURLName: com.wsw.dsh-ios
++          - CFBundleURLName: $(DSH_BUNDLE_ID)
+             CFBundleURLSchemes: ["$(DSH_URL_SCHEME)", "$(DSH_LEGACY_URL_SCHEME)"]
+         # Fish Pocket credits (FishPocketAPI): the service's https origin; empty hides the feature.
+         FishPocketAPIURL: $(FISH_POCKET_API_URL)
+@@ -260,7 +262,7 @@ targets:
+         com.apple.developer.homekit: true
+     settings:
+       base:
+-        PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios
++        PRODUCT_BUNDLE_IDENTIFIER: $(DSH_BUNDLE_ID)
+         # The Fish Pocket API origin (https://…). Empty in source builds: forks and local
+         # builds run without the service; the release build sets it.
+         FISH_POCKET_API_URL: ""
+@@ -285,7 +287,7 @@ targets:
+         headerVisibility: public
+     settings:
+       base:
+-        PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.root
++        PRODUCT_BUNDLE_IDENTIFIER: $(DSH_BUNDLE_ID).root
+         GENERATE_INFOPLIST_FILE: YES
+         DEFINES_MODULE: NO
+         SKIP_INSTALL: YES
+@@ -325,7 +327,7 @@ targets:
+     info:
+       path: LiveActivity/Info.plist
+       properties:
+-        CFBundleDisplayName: Fish Pocket
++        CFBundleDisplayName: $(DSH_APP_DISPLAY_NAME)
+         CFBundleDevelopmentRegion: en
+         CFBundleShortVersionString: $(MARKETING_VERSION)
+         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+@@ -344,7 +346,7 @@ targets:
+         com.apple.security.application-groups: ["$(DSH_APP_GROUP)"]
+     settings:
+       base:
+-        PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.LiveActivity
++        PRODUCT_BUNDLE_IDENTIFIER: $(DSH_BUNDLE_ID).LiveActivity
+   # The share extension: what another app shares (text, links, pictures, files) is copied into
+   # the App Group container and the app is opened on the composer it goes to (Shared/ShareInbox.swift).
+   # No engine here: nothing is sent from the extension.
+@@ -360,7 +362,7 @@ targets:
+     info:
+       path: ShareExtension/Info.plist
+       properties:
+-        CFBundleDisplayName: Fish Pocket
++        CFBundleDisplayName: $(DSH_APP_DISPLAY_NAME)
+         CFBundleDevelopmentRegion: en
+         CFBundleLocalizations: [zh-Hans, zh-Hant, en, es, ja, ko]
+         CFBundleShortVersionString: $(MARKETING_VERSION)
+@@ -388,7 +390,7 @@ targets:
+         com.apple.security.application-groups: ["$(DSH_APP_GROUP)"]
+     settings:
+       base:
+-        PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.Share
++        PRODUCT_BUNDLE_IDENTIFIER: $(DSH_BUNDLE_ID).Share
+         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+   # The watch app: draws the snapshot the phone sends over WatchConnectivity (DshIOS/WatchLink.swift)
+   # and sends back approvals and 「继续」. No engine, no network of its own.
+@@ -403,17 +405,17 @@ targets:
+     info:
+       path: Watch/Info.plist
+       properties:
+-        CFBundleDisplayName: Fish Pocket
++        CFBundleDisplayName: $(DSH_APP_DISPLAY_NAME)
+         CFBundleDevelopmentRegion: en
+         CFBundleLocalizations: [zh-Hans, zh-Hant, en, es, ja, ko]
+         CFBundleShortVersionString: $(MARKETING_VERSION)
+         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+         WKApplication: true
+-        WKCompanionAppBundleIdentifier: com.wsw.dsh-ios
++        WKCompanionAppBundleIdentifier: $(DSH_BUNDLE_ID)
+     settings:
+       base:
+         # Must start with the iPhone app's bundle ID.
+-        PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.watchkitapp
++        PRODUCT_BUNDLE_IDENTIFIER: $(DSH_BUNDLE_ID).watchkitapp
+         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+         # Archived inside the iPhone app, not as a product of its own.
+diff --git a/native/ios-native/DshNativeBridge.h b/native/ios-native/DshNativeBridge.h
+index 185fe1b..57ab7d1 100644
+--- a/native/ios-native/DshNativeBridge.h
++++ b/native/ios-native/DshNativeBridge.h
+@@ -104,6 +104,10 @@ extern NSString *const DshNativeActionDeleted;
+ void DshNativeConfirmWrite(NSString *capability, NSString *op, NSString *summary,
+                            BOOL destructive, void (^next)(BOOL ok, NSString *_Nullable error));
+ 
++/// Create a timed reminder from a background App Intent. It uses the same
++/// EventKit access and audit as the agent, and requires the direct write policy.
++void DshNativeCreateReminderFromShortcut(NSString *title, NSDate *due, void (^completion)(BOOL saved));
++
+ /// Registered once by the app at launch. A capability that needs UI and finds
+ /// no bridge refuses rather than acting unattended.
+ void DshNativeSetBridge(id<DshNativeBridging> _Nullable bridge);
+diff --git a/native/ios-native/caps_reminders.m b/native/ios-native/caps_reminders.m
+index e80b7a6..5259b83 100644
+--- a/native/ios-native/caps_reminders.m
++++ b/native/ios-native/caps_reminders.m
+@@ -5,13 +5,13 @@
+ // belongs to this app, and it leaves nothing behind — so "remind me in twenty
+ // minutes" needs no confirmation and no permission beyond notifications.
+ // Writing here puts a row in the user's own Reminders, which syncs to their
+-// other devices and may be a list they share with someone. That is their data,
+-// so every write stops for a confirmation, the same as the calendar's (§4.3).
+-//
+-// Reminders have no add-only tier and no system editor to borrow (EventKit's
+-// editor is events-only), so all three writes go through our own sheet.
++// other devices and may be a list they share with someone. Writes honor the
++// reminder capability's policy. When confirmation is enabled, the agent uses
++// our sheet, and the background shortcut asks the user to handle it in the app.
+ #import "dsh_ios_native.h"
++#import "DshNativeAudit.h"
+ #import "DshNativeBridge.h"
++#import "DshNativeCapabilities.h"
+ #import "eventkit_shared.h"
+ 
+ static const NSUInteger kMaxReminders = 200;
+@@ -223,7 +223,7 @@ static void list_reminders(NSDictionary *args, DshNativeReply reply) {
+ 
+ #pragma mark - Writing
+ 
+-static void create_reminder(NSDictionary *args, DshNativeReply reply) {
++static void create_reminder(NSDictionary *args, BOOL allowsConfirmation, DshNativeReply reply) {
+   NSString *title = args[@"title"];
+   if (![title isKindOfClass:NSString.class] || title.length == 0) {
+     reply(nil, @"create needs a non-empty 'title'");
+@@ -257,13 +257,17 @@ static void create_reminder(NSDictionary *args, DshNativeReply reply) {
+       }
+ 
+       NSString *summary = reminder_summary(reminder);
+-      DshNativeConfirmWrite(@"reminders", @"create", summary, NO, ^(BOOL confirmed, NSString *refusal) {
++      void (^save)(BOOL, NSString *) = ^(BOOL confirmed, NSString *refusal) {
+         dispatch_async(DshEventKitQueue(), ^{
+           if (refusal != nil) { reply(nil, refusal); return; }
+           if (!confirmed) {
+             reply(@{@"action": DshNativeActionCancelled, @"saved": @NO}, nil);
+             return;
+           }
++          if (!allowsConfirmation && DshNativeWritePolicyFor(@"reminders") != DshWritePolicyDirect) {
++            reply(nil, @"A background shortcut requires direct writes for reminders");
++            return;
++          }
+           NSError *saveError = nil;
+           if (![store saveReminder:reminder commit:YES error:&saveError]) {
+             reply(nil, saveError.localizedDescription ?: @"the reminder could not be saved");
+@@ -273,11 +277,27 @@ static void create_reminder(NSDictionary *args, DshNativeReply reply) {
+                   @"id": reminder.calendarItemIdentifier ?: @"",
+                   @"auditSummary": summary}, nil);
+         });
+-      });
++      };
++      if (allowsConfirmation) {
++        DshNativeConfirmWrite(@"reminders", @"create", summary, NO, save);
++      } else {
++        save(YES, nil);
++      }
+     });
+   });
+ }
+ 
++void DshNativeCreateReminderFromShortcut(NSString *title, NSDate *due, void (^completion)(BOOL saved)) {
++  create_reminder(@{@"title": title, @"due": @(due.timeIntervalSince1970)}, NO,
++                  ^(NSDictionary *result, NSString *error) {
++    BOOL saved = error == nil && [result[@"saved"] boolValue];
++    if (saved) {
++      DshNativeAuditRecord(@"reminders", @"create", @"Siri / Shortcuts", result[@"auditSummary"]);
++    }
++    completion(saved);
++  });
++}
++
+ /// Find the reminder an id names, then run `next` with it on the EventKit queue.
+ static void with_reminder(NSString *identifier, DshNativeReply reply,
+                           void (^next)(EKEventStore *store, EKReminder *reminder)) {
+@@ -353,7 +373,7 @@ void dsh_native_reminders(NSString *op, NSDictionary *args, DshNativeReply reply
+   if ([op isEqualToString:@"list"]) {
+     list_reminders(args, reply);
+   } else if ([op isEqualToString:@"create"]) {
+-    create_reminder(args, reply);
++    create_reminder(args, YES, reply);
+   } else if ([op isEqualToString:@"complete"]) {
+     complete_reminder(args, reply);
+   } else {
+diff --git a/scripts/build-import-ipa.sh b/scripts/build-import-ipa.sh
+new file mode 100644
+index 0000000..b6b25fa
+--- /dev/null
++++ b/scripts/build-import-ipa.sh
+@@ -0,0 +1,59 @@
++#!/usr/bin/env bash
++# Build a device IPA for a sideloading tool to sign.
++set -euo pipefail
++root="$(cd "$(dirname "$0")/.." && pwd)"
++
++if [[ "$(uname -s)" != Darwin ]] || ! command -v xcodebuild >/dev/null; then
++  echo "This build requires macOS and Xcode 27.2." >&2
++  exit 1
++fi
++
++products="$root/app/build/ImportIPA"
++mkdir -p "$products"
++build_dir="$(mktemp -d "$products/build.XXXXXX")"
++bundle_id="com.fishpocket.voicereminders.import"
++
++(
++  unset CI_BUILD_NUMBER FISH_POCKET_API_URL
++  bash "$root/app/ci_scripts/ci_post_clone.sh"
++)
++
++xcodebuild -project "$root/app/DshIOS.xcodeproj" -scheme DshIOS -configuration Release \
++  -destination 'generic/platform=iOS' -derivedDataPath "$build_dir/DerivedData" \
++  -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
++  DSH_BUNDLE_ID="$bundle_id" DSH_APP_GROUP="group.$bundle_id" \
++  DSH_APP_DISPLAY_NAME="Fish Pocket Voice" DSH_URL_SCHEME=fishpocketvoiceimport \
++  DSH_LEGACY_URL_SCHEME= FISH_POCKET_API_URL= build
++
++app="$build_dir/DerivedData/Build/Products/Release-iphoneos/DshIOS.app"
++info="$app/Info.plist"
++if [[ "$(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$info")" != iPhoneOS ||
++      "$(plutil -extract CFBundleIdentifier raw -o - "$info")" != "$bundle_id" ]]; then
++  echo "Expected the iPhoneOS build of Fish Pocket Voice." >&2
++  exit 1
++fi
++executable="$(plutil -extract CFBundleExecutable raw -o - "$info")"
++xcrun lipo -verify_arch arm64 "$app/$executable"
++
++version="$(plutil -extract CFBundleShortVersionString raw -o - "$info")"
++build="$(plutil -extract CFBundleVersion raw -o - "$info")"
++if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ || ! "$build" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
++  echo "Unexpected iOS app version or build number." >&2
++  exit 1
++fi
++
++release_root="$root"
++if [[ "${root##*/}" == "02_FishPocket开发源码" ]]; then
++  release_root="$(dirname "$root")"
++fi
++release_dir="$release_root/01_iPhone安装包"
++mkdir -p "$release_dir"
++timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
++name="FishPocketVoice-v$version-build$build-$timestamp-${build_dir##*.}-import.ipa"
++payload="$build_dir/Payload"
++mkdir "$payload"
++ditto "$app" "$payload/DshIOS.app"
++ditto -c -k --keepParent "$payload" "$build_dir/$name"
++unzip -tq "$build_dir/$name"
++mv "$build_dir/$name" "$release_dir/$name"
++printf 'IPA for signing: %s\n' "$release_dir/$name"
+diff --git a/scripts/export-siri-reminders-ipa.sh b/scripts/export-siri-reminders-ipa.sh
+new file mode 100644
+index 0000000..75a3023
+--- /dev/null
++++ b/scripts/export-siri-reminders-ipa.sh
+@@ -0,0 +1,114 @@
++#!/usr/bin/env bash
++# Run on a Mac after adding the signing team to Xcode and registering the test iPhone.
++set -euo pipefail
++root="$(cd "$(dirname "$0")/.." && pwd)"
++
++if [[ "$(uname -s)" != Darwin ]] || ! command -v xcodebuild >/dev/null; then
++  echo "This export requires macOS and Xcode 27.2." >&2
++  exit 1
++fi
++if [[ ! "${DEVELOPMENT_TEAM:-}" =~ ^[A-Z0-9]{10}$ ]]; then
++  echo "Set DEVELOPMENT_TEAM to your 10-character Apple Developer team ID." >&2
++  exit 1
++fi
++
++team_suffix="$(printf '%s' "$DEVELOPMENT_TEAM" | tr '[:upper:]' '[:lower:]')"
++bundle_id="com.fishpocket.voicereminders.$team_suffix"
++output="$root/app/build/SiriReminders"
++mkdir -p "$output"
++build_dir="$(mktemp -d "$output/build.XXXXXX")"
++
++# Reuse the normal project generator and pinned dependencies without release-service settings.
++(
++  unset CI_BUILD_NUMBER FISH_POCKET_API_URL
++  bash "$root/app/ci_scripts/ci_post_clone.sh"
++)
++
++xcodebuild -project "$root/app/DshIOS.xcodeproj" -scheme DshIOS -configuration Release \
++  -destination 'generic/platform=iOS' -derivedDataPath "$root/app/build/DerivedData" \
++  -archivePath "$build_dir/FishPocketVoice.xcarchive" -skipPackagePluginValidation \
++  -allowProvisioningUpdates \
++  DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" \
++  DSH_BUNDLE_ID="$bundle_id" DSH_APP_GROUP="group.$bundle_id" \
++  DSH_APP_DISPLAY_NAME="Fish Pocket Voice" DSH_URL_SCHEME="fishpocketvoice$team_suffix" \
++  DSH_LEGACY_URL_SCHEME= FISH_POCKET_API_URL= archive
++
++cat > "$build_dir/ExportOptions.plist" <<EOF
++<?xml version="1.0" encoding="UTF-8"?>
++<plist version="1.0">
++<dict>
++  <key>destination</key>
++  <string>export</string>
++  <key>method</key>
++  <string>release-testing</string>
++  <key>signingStyle</key>
++  <string>automatic</string>
++  <key>teamID</key>
++  <string>$DEVELOPMENT_TEAM</string>
++</dict>
++</plist>
++EOF
++
++xcodebuild -exportArchive -archivePath "$build_dir/FishPocketVoice.xcarchive" \
++  -exportOptionsPlist "$build_dir/ExportOptions.plist" -exportPath "$build_dir/export" \
++  -allowProvisioningUpdates
++
++set -- "$build_dir/export/"*.ipa
++if [[ $# -ne 1 || ! -f "$1" ]]; then
++  echo "Expected one IPA in $build_dir/export." >&2
++  exit 1
++fi
++exported_ipa="$1"
++verified="$build_dir/verify-package"
++unzip -q "$exported_ipa" -d "$verified"
++set -- "$verified/Payload/"*.app
++if [[ $# -ne 1 || ! -f "$1/Info.plist" || ! -f "$1/embedded.mobileprovision" ]]; then
++  echo "The IPA must contain one iOS app and an embedded provisioning profile." >&2
++  exit 1
++fi
++app="$1"
++info="$app/Info.plist"
++if [[ "$(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$info")" != iPhoneOS ||
++      "$(plutil -extract CFBundleIdentifier raw -o - "$info")" != "$bundle_id" ]]; then
++  echo "The IPA does not contain the expected iPhone device build." >&2
++  exit 1
++fi
++codesign --verify --deep --strict "$app"
++
++profile="$verified/profile.plist"
++security cms -D -i "$app/embedded.mobileprovision" -o "$profile"
++if [[ "$(plutil -extract TeamIdentifier.0 raw -o - "$profile")" != "$DEVELOPMENT_TEAM" ]] ||
++   ! plutil -extract ProvisionedDevices.0 raw -o - "$profile" >/dev/null; then
++  echo "The IPA profile must belong to the signing team and include registered devices." >&2
++  exit 1
++fi
++if [[ -n "${FISH_POCKET_DEVICE_UDID:-}" ]]; then
++  device_id="$(printf '%s' "$FISH_POCKET_DEVICE_UDID" | tr '[:lower:]' '[:upper:]')"
++  if ! plutil -extract ProvisionedDevices xml1 -o - "$profile" |
++    tr '[:lower:]' '[:upper:]' | grep -F "<STRING>$device_id</STRING>" >/dev/null; then
++    echo "The IPA provisioning profile does not include the requested iPhone." >&2
++    exit 1
++  fi
++fi
++
++version="$(plutil -extract CFBundleShortVersionString raw -o - "$info")"
++build="$(plutil -extract CFBundleVersion raw -o - "$info")"
++if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ || ! "$build" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
++  echo "Unexpected iOS app version or build number." >&2
++  exit 1
++fi
++
++release_root="$root"
++if [[ "${root##*/}" == "02_FishPocket开发源码" ]]; then
++  release_root="$(dirname "$root")"
++fi
++release_dir="$release_root/01_iPhone安装包"
++mkdir -p "$release_dir"
++timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
++ipa="$release_dir/FishPocketVoice-v$version-build$build-$timestamp-${build_dir##*.}.ipa"
++if [[ -e "$ipa" ]]; then
++  echo "An IPA already exists at $ipa." >&2
++  exit 1
++fi
++mv "$exported_ipa" "$ipa"
++printf 'Signed IPA: %s\n' "$ipa"
