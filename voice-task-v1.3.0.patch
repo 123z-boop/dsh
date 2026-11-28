@@ -1,0 +1,611 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7dd03d40130e989b47352b9c6432441853e019f3..5214347f2881a8119d4ea1b189a83ed8b36b93c2 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -191,10 +191,11 @@ Agent 用的 `browser` 工具有哪些动作、各要什么参数、给模型看
+ 
+ ## 快捷指令和 Siri
+ 
+-App 给系统提供新对话、打开 Bot、打开 Mini App、打开网页版、查看余额和新建提醒。新建提醒使用「设置 → Siri 提醒」的开关，沿用「本机能力」里的提醒事项授权和写入设置。
++App 给系统提供新对话、打开 Bot、打开 Mini App、打开网页版、查看余额、执行语音任务和新建提醒。新建提醒使用「设置 → Siri 提醒」的开关，沿用「本机能力」里的提醒事项授权和写入设置。
+ 
+ - 操作在 `app/DshIOS/ShortcutIntents.swift`，「新对话」「打开 Mini App」「打开网页版」在 `app/Shared`（小组件和控制中心也用）。「打开 Mini App」「打开网页版」也是把它们放到主屏幕、点开不经过网页的办法之一（见 Mini Apps 一节的「放到主屏幕」）。Siri 说法和「快捷指令」首页的格子在 `app/DshIOS/AppShortcuts.swift`，说法的译文在 `app/DshIOS/AppShortcuts.xcstrings`，`scripts/sync-strings.sh` 不管它，要手动补齐各语言；每句说法都必须带上 App 名。
+ - Bot 和 Mini App 的列表来自 App Group 里 App 写好的文件（`Share/targets.json`、`mini-apps.json`），系统读它们不需要引擎。列表变了要调 `DshShortcuts.updateAppShortcutParameters()`，Siri 才认得新名字。
++- 「执行语音任务」由 Siri 收集一段文字，再打开 App 交给本机引擎的新会话立即发送；最终回复由「设置 → 朗读」选中的服务自动朗读。通用 Agent 任务可能很长，也可能等待审批，所以不要把它改成锁屏后台 Intent；锁屏下由系统先完成 Face ID，再在前台继续。只有「新建提醒」是无需打开 App 的锁屏后台操作。
+ - 「打开 Bot」「打开 Mini App」的参数必须是必填。改成选填后，系统在「快捷指令」首页就不再按 Bot、按 Mini App 展开格子。
+ - iOS 26 及以前，新建自动化时那排 App 格子只列基础操作，选不了具体是哪个 Bot，所以要走「新建空白自动化」（iOS 26 叫「创建新快捷指令」）再搜「Bot」：iOS 18 起搜索结果直接列出每个 Bot，iOS 17 只有「打开 Bot」，加上后再点参数选。iOS 27 起自动化并进了普通快捷指令：先点「自动化」设触发条件，再搜「Bot」点选，返回即保存。这些步骤写在探索页的「快捷指令」教程里（`ShortcutsGuidePage`），按系统版本各一套。系统改了这套界面，或者新增、改名了操作，就去 iOS 17、18、26、27 的模拟器上照着走一遍，再改教程。
+ - 模拟器上定时自动化不会真的触发，「到点打开」只能在真机上验证。
+diff --git a/README.md b/README.md
+index 7fc60cb594e4d7700b943bec47d2bf1b26eb290e..9c3e492262c5ba7d2df01d83926020f86b5e37fe 100644
+--- a/README.md
++++ b/README.md
+@@ -170,9 +170,9 @@ cd fish-pocket && scripts/run-sim.sh
+ DEVELOPMENT_TEAM=<你的团队 ID> scripts/run-device.sh
+ ```
+ 
+-### 锁屏 Siri 提醒测试版
++### 大肥鱼 Siri 语音任务测试版
+ 
+-如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。生成的 `*-nosymlink-freshid-resignable.ipa` 是供递归重新签名的 iPhone 真机包，版本管理沿用 `01_iPhone安装包`。它会移除分享扩展、桌面小组件 / 实时活动和 Watch App，把 npm 符号链接实体化，并使用新的 Bundle ID 避开手机签名工具的旧包缓存；随后按嵌套顺序为全部动态框架及主 App 写入经过严格校验的 4KB 代码页临时签名，给替换后的 CodeDirectory 预留更大空间。签名工具仍须用同一证书替换全部临时签名，并嵌入匹配的描述文件。它本身不是可直接安装的 Apple 正式签名包。
++如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。生成的 `DaFeiYuVoice-*-voice-task-nosymlink-resignable.ipa` 是供递归重新签名的 iPhone 真机包，版本管理沿用 `01_iPhone安装包`。桌面显示名是「大肥鱼」，Siri 指令「用大肥鱼执行任务」会先收集口述内容，再打开 App 自动发送给本机 DSH 引擎，完成后按「设置 → 朗读」自动念出结果。它会移除分享扩展、桌面小组件 / 实时活动和 Watch App，把 npm 符号链接实体化；随后按嵌套顺序为全部动态框架及主 App 写入经过严格校验的 4KB 代码页临时签名，给替换后的 CodeDirectory 预留更大空间。签名工具仍须用同一证书替换全部临时签名，并嵌入匹配的描述文件。它本身不是可直接安装的 Apple 正式签名包。
+ 
+ 在装有 Xcode 27.2 的 Mac 上，先在 Xcode 登录可为目标 iPhone 签名的开发者团队，并登记这台 iPhone。然后从项目目录导出签名 IPA。
+ 
+diff --git a/app/DshIOS/AppShortcuts.swift b/app/DshIOS/AppShortcuts.swift
+index 9c32e07bec6888eec94632ecbcce5b572436bf67..0b0a03335fc3cc6b8bac3932ca2557d2d76a3cbd 100644
+--- a/app/DshIOS/AppShortcuts.swift
++++ b/app/DshIOS/AppShortcuts.swift
+@@ -54,6 +54,15 @@ struct DshShortcuts: AppShortcutsProvider {
+             shortTitle: "查看余额",
+             systemImageName: "creditcard"
+         )
++        AppShortcut(
++            intent: RunVoiceTaskIntent(),
++            phrases: [
++                "用 \(.applicationName) 执行任务",
++                "呼叫 \(.applicationName) 执行任务",
++            ],
++            shortTitle: "执行语音任务",
++            systemImageName: "waveform.and.mic"
++        )
+         AppShortcut(
+             intent: CreateSiriReminderIntent(),
+             phrases: ["用 \(.applicationName) 新建提醒"],
+diff --git a/app/DshIOS/AppShortcuts.xcstrings b/app/DshIOS/AppShortcuts.xcstrings
+index 4f24dc03305505fe9cdfb9ec10c0d403185b8ec7..a81eb6f650c87948ee5f0baba0dfdb6cc4b8074c 100644
+--- a/app/DshIOS/AppShortcuts.xcstrings
++++ b/app/DshIOS/AppShortcuts.xcstrings
+@@ -1,6 +1,74 @@
+ {
+   "sourceLanguage" : "zh-Hans",
+   "strings" : {
++    "呼叫 ${applicationName} 执行任务" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Ask ${applicationName} to run a task"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Pide a ${applicationName} que ejecute una tarea"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "${applicationName} を呼び出してタスクを実行"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "${applicationName}을 불러 작업 실행"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "呼叫 ${applicationName} 執行任務"
++          }
++        }
++      }
++    },
++    "用 ${applicationName} 执行任务" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Run a task with ${applicationName}"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Ejecuta una tarea con ${applicationName}"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "${applicationName} でタスクを実行"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "${applicationName}으로 작업 실행"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "用 ${applicationName} 執行任務"
++          }
++        }
++      }
++    },
+     "用 ${applicationName} 新建提醒" : {
+       "localizations" : {
+         "en" : {
+diff --git a/app/DshIOS/Core/WhatsNew.swift b/app/DshIOS/Core/WhatsNew.swift
+index 1be3e82ac3ad1722744c49b509a9de3f9b11a5c0..9f0f4753da8dd39f3751cfdf12c5c32cd399241e 100644
+--- a/app/DshIOS/Core/WhatsNew.swift
++++ b/app/DshIOS/Core/WhatsNew.swift
+@@ -47,6 +47,17 @@ enum WhatsNew {
+     /// Newest first. Until the app reaches an entry's version (and build, when it names one),
+     /// the entry is not shown. Entries of one version are shown together, newest first.
+     static let releases: [Release] = [
++        Release(version: "1.3.0", features: [
++            Feature(symbol: "waveform.and.mic",
++                    title: "Siri 呼叫大肥鱼",
++                    detail: "对 Siri 说「用大肥鱼执行任务」，按提示直接口述内容，大肥鱼会打开新会话并立即开始处理。"),
++            Feature(symbol: "paperplane.fill",
++                    title: "任务说完自动发送",
++                    detail: "不用再点输入框和发送按钮，Siri 收到的任务会自动交给本机运行的 DeepSeek 智能体。"),
++            Feature(symbol: "speaker.wave.2.fill",
++                    title: "完成后自动朗读",
++                    detail: "任务完成后自动朗读最终结果；需要授权或确认时，仍会留在对话里等你处理。"),
++        ]),
+         Release(version: "1.2.2", build: 125, features: [
+             Feature(symbol: "phone.and.waveform",
+                     title: "和智能体打电话",
+diff --git a/app/DshIOS/Models/AppModel.swift b/app/DshIOS/Models/AppModel.swift
+index c1d6542320a2e07372f48f8d3ed827510994a420..f0bc1861e3f868ecc309fac006b9b7881959ed39 100644
+--- a/app/DshIOS/Models/AppModel.swift
++++ b/app/DshIOS/Models/AppModel.swift
+@@ -154,6 +154,8 @@ final class AppModel {
+     var pendingDrafts: [String: String] = [:]
+     /// A written question waiting for a session's composer to show it (询问 AI).
+     var pendingPrompts: [String: String] = [:]
++    /// New conversations created by Siri whose first answer should be read automatically.
++    @ObservationIgnored private var pendingVoiceTaskSessions: Set<String> = []
+     /// Files another app shared, waiting for a session's composer to attach them.
+     var pendingFiles: [String: SharedFiles] = [:]
+     /// Sessions whose composer takes the keyboard when it appears (`fishpocket://new`).
+@@ -366,6 +368,42 @@ final class AppModel {
+ 
+     func removeListener(_ id: UUID) { listeners[id] = nil }
+ 
++    /// Mark a new conversation before its page appears; the page attaches the listener before
++    /// `pendingPrompts` sends the first turn, so even a very fast answer cannot be missed.
++    func prepareVoiceTask(in sessionId: String) {
++        pendingVoiceTaskSessions.insert(sessionId)
++    }
++
++    /// Read exactly the first turn that belongs to a Siri voice task. The durable final answer is
++    /// preferred over streamed fragments so tool preambles and retried attempts are not repeated.
++    func attachVoiceTask(to session: SessionModel) {
++        guard pendingVoiceTaskSessions.remove(session.sessionId) != nil else { return }
++        var turnStarted = false
++        session.voiceTaskListener = { [weak self, weak session] signal in
++            guard let self, let session else { return }
++            switch signal {
++            case .turnStarted:
++                turnStarted = true
++            case .text:
++                break
++            case .turnEnded(let failed):
++                guard turnStarted else { return }
++                session.voiceTaskListener = nil
++                if failed {
++                    self.showToast(String(localized: "语音任务执行失败，请查看对话中的错误。"), tone: .warning, duration: 6)
++                    return
++                }
++                guard let answer = session.items.lastAssistantText?.trimmingCharacters(in: .whitespacesAndNewlines),
++                      !answer.isEmpty else {
++                    self.showToast(String(localized: "任务已结束，但没有可以朗读的文字结果。"), tone: .warning, duration: 6)
++                    return
++                }
++                ReadAloud.shared.scope = session.sessionId
++                ReadAloud.shared.enqueue(answer, owner: .session(session.sessionId))
++            }
++        }
++    }
++
+     /// Show a toast; `action` adds a button (Undo…) that runs and dismisses it.
+     func showToast(_ text: String, action: String? = nil, duration: Double? = nil, perform: (() -> Void)? = nil) {
+         let actions = action.map { [Toast.Action(label: $0, perform: perform ?? {})] } ?? []
+diff --git a/app/DshIOS/Models/SessionModel.swift b/app/DshIOS/Models/SessionModel.swift
+index b4d6358325748df5cc78f9a9f0e47f35f33d4bbc..55583c47b7bb1ebe38576813056f7b8f522f29c7 100644
+--- a/app/DshIOS/Models/SessionModel.swift
++++ b/app/DshIOS/Models/SessionModel.swift
+@@ -65,6 +65,9 @@ final class SessionModel {
+     /// The voice call on this conversation hears its turns here: each start and end, and the
+     /// answer's text as it streams, every delta as it comes (the view's own copy waits 80 ms).
+     @ObservationIgnored var callListener: ((CallSignal) -> Void)?
++    /// One Siri voice task listens until its first turn ends, then reads the final answer aloud.
++    /// Kept separate from a voice call so neither feature can overwrite the other's callback.
++    @ObservationIgnored var voiceTaskListener: ((CallSignal) -> Void)?
+ 
+     /// Durable events folded so far (the source of `items`).
+     @ObservationIgnored private var timeline = TimelineBuilder()
+@@ -191,12 +194,10 @@ final class SessionModel {
+                     app.noteCompletedTurn()
+                 }
+             }
+-            if let callListener {
+-                switch event["type"].string {
+-                case "turn/start": callListener(.turnStarted)
+-                case "turn/end": callListener(.turnEnded(failed: TurnFailure(reason: event["data"]["reason"]) != nil))
+-                default: break
+-                }
++            switch event["type"].string {
++            case "turn/start": notifyVoice(.turnStarted)
++            case "turn/end": notifyVoice(.turnEnded(failed: TurnFailure(reason: event["data"]["reason"]) != nil))
++            default: break
+             }
+             switch event["type"].string {
+             case "turn/end", "session/title", "tool/result", "user/message", "turn/start":
+@@ -229,7 +230,7 @@ final class SessionModel {
+                 var partial = livePartials[index] ?? (kind, "", nil, nil)
+                 partial.text += chunk["text"].string ?? ""
+                 livePartials[index] = partial
+-                if kind == "text", let text = chunk["text"].string, !text.isEmpty { callListener?(.text(text)) }
++                if kind == "text", let text = chunk["text"].string, !text.isEmpty { notifyVoice(.text(text)) }
+             case "tool-call-delta":
+                 var partial = livePartials[index] ?? ("tool", "", nil, nil)
+                 partial.toolId = chunk["id"].string ?? partial.toolId
+@@ -247,6 +248,11 @@ final class SessionModel {
+         }
+     }
+ 
++    private func notifyVoice(_ signal: CallSignal) {
++        callListener?(signal)
++        voiceTaskListener?(signal)
++    }
++
+     private func scheduleLivePublish() {
+         guard livePublish == nil else { return }
+         livePublish = Task { [weak self] in
+diff --git a/app/DshIOS/Views/ConversationView.swift b/app/DshIOS/Views/ConversationView.swift
+index 9bb74d43294b4246e872d9bae32a48ba533b37e9..cc5629594749aa320ae2c965f3c85bb1b6367f5f 100644
+--- a/app/DshIOS/Views/ConversationView.swift
++++ b/app/DshIOS/Views/ConversationView.swift
+@@ -86,6 +86,7 @@ struct ConversationView: View {
+                 session.subagentAddress = app.subagentAddress(for: sessionId)
+                 return session
+             }
++            app.attachVoiceTask(to: session)
+             session.modelCatalog = context
+             model = session
+             await context.load(session)
+diff --git a/app/DshIOS/Views/MainView.swift b/app/DshIOS/Views/MainView.swift
+index 36a33e4efa59f6d344653c287110ef51b539c9fc..2ad971bc100353174e8f6940b041ce26e862914a 100644
+--- a/app/DshIOS/Views/MainView.swift
++++ b/app/DshIOS/Views/MainView.swift
+@@ -1196,6 +1196,14 @@ struct MainView: View {
+             let target = workspaceId.flatMap { id in app.workspaces.first { $0.id == id } } ?? workspace
+             if let target { self.workspaceId = target.id }
+             newConversation(in: target, agentPreset: preset, draft: draft, focus: true)
++        case .voiceTask(let task):
++            let deadline = ContinuousClock.now + .seconds(10)
++            while app.workspaces.isEmpty || creating, ContinuousClock.now < deadline {
++                try? await Task.sleep(for: .milliseconds(100))
++            }
++            let instruction = String(localized: "这是用户通过 Siri 口述的任务。请直接执行；完成后用简短、适合语音朗读的回答总结结果。")
++            let prompt = instruction + "\n\n" + task
++            newConversation(in: workspace, prompt: prompt, voiceTask: true)
+         case .share:
+             if let shared { await receive(shared) }
+         case .app(let id):
+@@ -1292,7 +1300,7 @@ struct MainView: View {
+     }
+ 
+     /// Open a blank conversation in `workspace` (the engine reuses a blank one there).
+-    private func newConversation(in workspace: Workspace?, agentPreset: String? = nil, draft: String? = nil, files: SharedFiles? = nil, prompt: String? = nil, focus: Bool = false) {
++    private func newConversation(in workspace: Workspace?, agentPreset: String? = nil, draft: String? = nil, files: SharedFiles? = nil, prompt: String? = nil, voiceTask: Bool = false, focus: Bool = false) {
+         guard let workspace, !creating else { return }
+         creating = true
+         Task {
+@@ -1301,6 +1309,7 @@ struct MainView: View {
+                 let id = try await app.createSession(in: workspace, agentPreset: agentPreset)
+                 if let draft { app.pendingDrafts[id] = draft }
+                 if let files { app.pendingFiles[id] = files }
++                if voiceTask { app.prepareVoiceTask(in: id) }
+                 if let prompt { app.pendingPrompts[id] = prompt }
+                 if focus { app.pendingFocus.insert(id) }
+                 // iOS 17 drops a push made in the update that brings the new blank conversation into
+diff --git a/app/DshIOS/Views/ShortcutsGuidePage.swift b/app/DshIOS/Views/ShortcutsGuidePage.swift
+index 8e9ae769cf6482a75926e2b12cfe6d69e5ae6f3f..ded46d523d0a706c78033c9e1fac2e95e864983b 100644
+--- a/app/DshIOS/Views/ShortcutsGuidePage.swift
++++ b/app/DshIOS/Views/ShortcutsGuidePage.swift
+@@ -78,6 +78,7 @@ struct ShortcutsGuidePage: View {
+         Action(icon: "square.on.circle", title: "打开 Mini App", detail: "全屏打开某个 Mini App。"),
+         Action(icon: "globe", title: "打开网页版", detail: "直接进入网页版。"),
+         Action(icon: "creditcard", title: "查看余额", detail: "打开余额页面。"),
++        Action(icon: "waveform.and.mic", title: "执行语音任务", detail: "Siri 收集口述内容后，打开大肥鱼立即执行并自动朗读结果。"),
+         Action(icon: "checklist", title: "新建提醒", detail: "开启「Siri 提醒」后，可以用 Siri 新建定时提醒。"),
+     ]
+ 
+diff --git a/app/DshIOS/VoiceTaskIntent.swift b/app/DshIOS/VoiceTaskIntent.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..94513935213688bce1cd847d04c737d935eb0f5e
+--- /dev/null
++++ b/app/DshIOS/VoiceTaskIntent.swift
+@@ -0,0 +1,36 @@
++import AppIntents
++import Foundation
++
++/// Siri collects one spoken task, then opens the app so its local DSH engine can execute it.
++/// A general agent turn can take longer than an App Intent's background allowance, so this intent
++/// deliberately hands off to the foreground instead of promising an unreliable locked-screen run.
++struct RunVoiceTaskIntent: AppIntent {
++    static let title: LocalizedStringResource = "执行语音任务"
++    static let description = IntentDescription("口述一个任务，交给大肥鱼立即执行，并自动朗读结果。")
++    static var openAppWhenRun = true
++
++    @Parameter(title: "任务内容", requestValueDialog: "请说出你的任务。")
++    var task: String
++
++    init() {}
++
++    init(task: String) {
++        self.task = task
++    }
++
++    @MainActor
++    func perform() async throws -> some IntentResult & ProvidesDialog {
++        let spoken = task.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !spoken.isEmpty else { throw VoiceTaskIntentError.emptyTask }
++        DshIntentBridge.open?(.voiceTask(spoken))
++        return .result(dialog: "正在交给大肥鱼处理。")
++    }
++}
++
++private enum VoiceTaskIntentError: Error, CustomLocalizedStringResourceConvertible {
++    case emptyTask
++
++    var localizedStringResource: LocalizedStringResource {
++        "请说出需要大肥鱼执行的任务。"
++    }
++}
+diff --git a/app/Shared/DshLink.swift b/app/Shared/DshLink.swift
+index 7bfeb6251e0f5a89a67fd5daf2d2e520a2b5074d..e23c3c1895971434dec5818b9335683d231af84c 100644
+--- a/app/Shared/DshLink.swift
++++ b/app/Shared/DshLink.swift
+@@ -6,6 +6,7 @@ import Foundation
+ /// - `fishpocket://session/<id>`: open that session.
+ /// - `fishpocket://new`: a new conversation, focused; `workspace`, `preset` and `draft` are
+ ///   optional query items. A draft is placed in the composer, never sent.
++/// - `fishpocket://voice-task?task=…`: a Siri task, opened in a new conversation and sent at once.
+ /// - `fishpocket://share/<id>`: what the share extension left in `ShareInbox`, into the composer it chose.
+ /// - `fishpocket://app/<id>`: an app of 我的应用, opened full screen; it needs no engine.
+ /// - `fishpocket://web`: the 网页版, opened full screen; its home-screen icon (`HomeScreenShortcut`) opens it.
+@@ -15,6 +16,7 @@ import Foundation
+ enum DshLink: Hashable {
+     case session(String)
+     case new(workspace: String? = nil, preset: String? = nil, draft: String? = nil)
++    case voiceTask(String)
+     case share(String)
+     case app(String)
+     case web
+@@ -46,6 +48,9 @@ enum DshLink: Hashable {
+             self = .session(id)
+         case "new":
+             self = .new(workspace: item("workspace"), preset: item("preset"), draft: item("draft"))
++        case "voice-task":
++            guard let task = item("task") else { return nil }
++            self = .voiceTask(task)
+         case "share":
+             guard let id = url.pathComponents.dropFirst().first, !id.isEmpty else { return nil }
+             self = .share(id)
+@@ -78,6 +83,9 @@ enum DshLink: Hashable {
+             let items = [("workspace", workspace), ("preset", preset), ("draft", draft)]
+                 .compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+             if !items.isEmpty { components.queryItems = items }
++        case .voiceTask(let task):
++            components.host = "voice-task"
++            components.queryItems = [URLQueryItem(name: "task", value: task)]
+         case .share(let id):
+             components.host = "share"
+             components.path = "/" + id
+diff --git a/app/Shared/Localizable.xcstrings b/app/Shared/Localizable.xcstrings
+index 1e1658ee4a52684b8bc74b01faaf194ea62e7d69..345ac2b65f8b4eff282f6fe1b77a945aef6632ab 100644
+--- a/app/Shared/Localizable.xcstrings
++++ b/app/Shared/Localizable.xcstrings
+@@ -1,6 +1,150 @@
+ {
+   "sourceLanguage" : "zh-Hans",
+   "strings" : {
++    "执行语音任务" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Run Voice Task" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Ejecutar tarea por voz" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "音声タスクを実行" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "음성 작업 실행" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "執行語音任務" } }
++      }
++    },
++    "口述一个任务，交给大肥鱼立即执行，并自动朗读结果。" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Speak a task for Da Fei Yu to run immediately, then hear the result." } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Dicta una tarea para que Da Fei Yu la ejecute de inmediato y lea el resultado." } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを話すと、大肥魚がすぐに実行し、結果を読み上げます。" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "작업을 말하면 대비어가 즉시 실행하고 결과를 읽어 줍니다." } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "口述一項任務，交給大肥魚立即執行，並自動朗讀結果。" } }
++      }
++    },
++    "任务内容" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Task" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Tarea" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスク内容" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "작업 내용" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "任務內容" } }
++      }
++    },
++    "请说出你的任务。" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "What would you like me to do?" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "¿Qué tarea quieres que haga?" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "実行するタスクを話してください。" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "실행할 작업을 말해 주세요." } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "請說出你的任務。" } }
++      }
++    },
++    "正在交给大肥鱼处理。" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Handing that to Da Fei Yu now." } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Se lo estoy pasando a Da Fei Yu." } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "大肥魚に処理を任せます。" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "대비어에게 작업을 전달하고 있습니다." } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在交給大肥魚處理。" } }
++      }
++    },
++    "请说出需要大肥鱼执行的任务。" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tell Da Fei Yu what task to run." } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Dile a Da Fei Yu qué tarea debe ejecutar." } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "大肥魚に実行してほしいタスクを話してください。" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "대비어가 실행할 작업을 말해 주세요." } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "請說出需要大肥魚執行的任務。" } }
++      }
++    },
++    "Siri 收集口述内容后，打开大肥鱼立即执行并自动朗读结果。" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Siri collects your spoken request, then opens Da Fei Yu to run it and read the result aloud." } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Siri recoge tu solicitud, abre Da Fei Yu para ejecutarla y lee el resultado." } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Siri が依頼を聞き取り、大肥魚を開いて実行し、結果を読み上げます。" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "Siri가 요청을 받아 대비어를 열고 실행한 뒤 결과를 읽어 줍니다." } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "Siri 收集口述內容後，開啟大肥魚立即執行並自動朗讀結果。" } }
++      }
++    },
++    "语音任务执行失败，请查看对话中的错误。" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "The voice task failed. Check the error in the conversation." } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "La tarea por voz falló. Revisa el error en la conversación." } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "音声タスクに失敗しました。会話のエラーを確認してください。" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "음성 작업에 실패했습니다. 대화의 오류를 확인해 주세요." } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "語音任務執行失敗，請查看對話中的錯誤。" } }
++      }
++    },
++    "任务已结束，但没有可以朗读的文字结果。" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "The task ended without a text result to read aloud." } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "La tarea terminó sin un resultado de texto para leer." } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクは終了しましたが、読み上げられる文字の結果がありません。" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "작업이 끝났지만 읽을 수 있는 텍스트 결과가 없습니다." } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "任務已結束，但沒有可以朗讀的文字結果。" } }
++      }
++    },
++    "这是用户通过 Siri 口述的任务。请直接执行；完成后用简短、适合语音朗读的回答总结结果。" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "The user dictated this task through Siri. Execute it directly, then summarize the result in a brief response suitable for speech." } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "El usuario dictó esta tarea mediante Siri. Ejecútala directamente y resume el resultado con una respuesta breve adecuada para voz." } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ユーザーが Siri で口述したタスクです。直接実行し、完了後に音声で聞きやすい短い回答で結果をまとめてください。" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "사용자가 Siri로 말한 작업입니다. 바로 실행한 뒤 음성으로 듣기 좋은 짧은 답변으로 결과를 요약하세요." } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "這是使用者透過 Siri 口述的任務。請直接執行；完成後用簡短、適合語音朗讀的回答總結結果。" } }
++      }
++    },
++    "Siri 呼叫大肥鱼" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Call Da Fei Yu with Siri" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Llama a Da Fei Yu con Siri" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Siri で大肥魚を呼び出す" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "Siri로 대비어 부르기" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用 Siri 呼叫大肥魚" } }
++      }
++    },
++    "对 Siri 说「用大肥鱼执行任务」，按提示直接口述内容，大肥鱼会打开新会话并立即开始处理。" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Say “Run a task with Da Fei Yu” to Siri, then dictate your request. Da Fei Yu opens a new conversation and starts right away." } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Di a Siri «Ejecuta una tarea con Da Fei Yu» y dicta tu solicitud. Da Fei Yu abre una conversación nueva y empieza de inmediato." } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Siri に「大肥魚でタスクを実行」と話し、続けて依頼を口述すると、新しい会話が開いてすぐに処理が始まります。" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "Siri에게 ‘대비어로 작업 실행’이라고 말한 뒤 요청을 말하면 새 대화가 열리고 바로 처리를 시작합니다." } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "對 Siri 說「用大肥魚執行任務」，依提示直接口述內容，大肥魚會開啟新對話並立即開始處理。" } }
++      }
++    },
++    "任务说完自动发送" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sent When You Finish Speaking" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Se envía al terminar de hablar" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "話し終えると自動送信" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "말을 마치면 자동 전송" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "任務說完自動傳送" } }
++      }
++    },
++    "不用再点输入框和发送按钮，Siri 收到的任务会自动交给本机运行的 DeepSeek 智能体。" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "No need to tap the text field or Send. Siri hands the task directly to the DeepSeek agent running on your device." } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "No hace falta tocar el campo de texto ni Enviar. Siri entrega la tarea al agente DeepSeek que se ejecuta en el dispositivo." } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "入力欄や送信ボタンをタップせず、Siri が受け取ったタスクを端末上の DeepSeek エージェントへ直接渡します。" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "입력창이나 보내기 버튼을 누르지 않아도 Siri가 기기에서 실행 중인 DeepSeek 에이전트에 작업을 전달합니다." } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "不用再點輸入框和傳送按鈕，Siri 收到的任務會自動交給在本機執行的 DeepSeek 智能體。" } }
++      }
++    },
++    "完成后自动朗读" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Reads the Result Aloud" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Lee el resultado al terminar" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "完了後に自動読み上げ" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "완료 후 자동 읽기" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "完成後自動朗讀" } }
++      }
++    },
++    "任务完成后自动朗读最终结果；需要授权或确认时，仍会留在对话里等你处理。" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "The final result is read aloud automatically. If approval or confirmation is needed, the conversation waits for you." } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "El resultado final se lee automáticamente. Si hace falta permiso o confirmación, la conversación espera tu respuesta." } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスク完了後に最終結果を自動で読み上げます。許可や確認が必要な場合は、会話であなたの操作を待ちます。" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "작업이 끝나면 최종 결과를 자동으로 읽습니다. 승인이나 확인이 필요하면 대화에서 사용자의 응답을 기다립니다." } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "任務完成後自動朗讀最終結果；需要授權或確認時，仍會留在對話裡等你處理。" } }
++      }
++    },
+     "新建提醒" : {
+       "localizations" : {
+         "en" : {
+diff --git a/app/project.yml b/app/project.yml
+index c7184e568db5b4bd91696f5fd2a83aedc7f973e7..7eaf9a0995650856a47de39bbbe624b074a9959f 100644
+--- a/app/project.yml
++++ b/app/project.yml
+@@ -26,8 +26,8 @@ settings:
+     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
+     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
+     # App Store and GitHub releases do bump it, or the update check never sees them.
+-    MARKETING_VERSION: "1.2.4"
+-    CURRENT_PROJECT_VERSION: "14"
++    MARKETING_VERSION: "1.3.0"
++    CURRENT_PROJECT_VERSION: "15"
+     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
+     SWIFT_EMIT_LOC_STRINGS: YES
+     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+diff --git a/scripts/build-import-ipa.sh b/scripts/build-import-ipa.sh
+index 186e5925966b1c096bbb3ef678abfd41b8035847..d493f58f393d13d714d5e6e0a545733234acfdd3 100644
+--- a/scripts/build-import-ipa.sh
++++ b/scripts/build-import-ipa.sh
+@@ -22,14 +22,14 @@ xcodebuild -project "$root/app/DshIOS.xcodeproj" -scheme DshIOS -configuration R
+   -destination 'generic/platform=iOS' -derivedDataPath "$build_dir/DerivedData" \
+   -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+   DSH_BUNDLE_ID="$bundle_id" DSH_APP_GROUP="group.$bundle_id" \
+-  DSH_APP_DISPLAY_NAME="Fish Pocket Voice" DSH_URL_SCHEME=fishpocketvoiceimport \
++  DSH_APP_DISPLAY_NAME="大肥鱼" DSH_URL_SCHEME=fishpocketvoiceimport \
+   DSH_LEGACY_URL_SCHEME= FISH_POCKET_API_URL= build
+ 
+ app="$build_dir/DerivedData/Build/Products/Release-iphoneos/DshIOS.app"
+ info="$app/Info.plist"
+ if [[ "$(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$info")" != iPhoneOS ||
+       "$(plutil -extract CFBundleIdentifier raw -o - "$info")" != "$bundle_id" ]]; then
+-  echo "Expected the iPhoneOS build of Fish Pocket Voice." >&2
++  echo "Expected the iPhoneOS build of Da Fei Yu." >&2
+   exit 1
+ fi
+ executable="$(plutil -extract CFBundleExecutable raw -o - "$info")"
+@@ -150,12 +150,12 @@ fi
+ release_dir="$release_root/01_iPhone安装包"
+ mkdir -p "$release_dir"
+ timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+-name="FishPocketVoice-v$version-build$build-$timestamp-${build_dir##*.}-nosymlink-freshid-resignable.ipa"
++name="DaFeiYuVoice-v$version-build$build-$timestamp-${build_dir##*.}-voice-task-nosymlink-resignable.ipa"
+ payload="$build_dir/Payload"
+ mkdir "$payload"
+ ditto "$app" "$payload/DshIOS.app"
+ ditto -c -k --keepParent "$payload" "$build_dir/$name"
+ unzip -tq "$build_dir/$name"
+ mv "$build_dir/$name" "$release_dir/$name"
+-printf 'No-symlink IPA with 4K-page replaceable signature slots (%d links materialized): %s\n' \
++printf 'Da Fei Yu voice-task IPA with 4K-page replaceable signature slots (%d links materialized): %s\n' \
+   "$materialized_links" "$release_dir/$name"
+
