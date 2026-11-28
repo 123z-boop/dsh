@@ -58,8 +58,8 @@ jobs:
       - name: Upload short-lived IPA artifact
         uses: actions/upload-artifact@v6
         with:
-          name: FishPocketVoice-import-ipa
-          path: fish-pocket/01_iPhone安装包/*-import.ipa
+          name: FishPocketVoice-adhoc-resignable-ipa
+          path: fish-pocket/01_iPhone安装包/*-adhoc-resignable.ipa
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -69,14 +69,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          set -- fish-pocket/01_iPhone安装包/*-import.ipa
+          set -- fish-pocket/01_iPhone安装包/*-adhoc-resignable.ipa
           test "$#" -eq 1
           test -f "$1"
           ipa="$1"
           tag="fish-pocket-voice-ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           result="$(gh release create "$tag" "$ipa" --repo "$GITHUB_REPOSITORY" \
-            --draft --target "$GITHUB_SHA" --title "Fish Pocket Voice v1 IPA" \
-            --notes "iPhoneOS ARM64 import IPA for signing with your own installation tool.")"
+            --draft --target "$GITHUB_SHA" --title "Fish Pocket Voice v1.2.3 IPA" \
+            --notes "iPhoneOS ARM64 ad-hoc-signed IPA with replaceable signature slots for your installation tool.")"
           printf 'IPA_DRAFT_RELEASE=%s\n' "$result"
           printf 'IPA_SHA256=%s\n' "$(shasum -a 256 "$ipa" | awk '{print $1}')"
           printf 'IPA_BYTES=%s\n' "$(wc -c < "$ipa" | tr -d '[:space:]')"
