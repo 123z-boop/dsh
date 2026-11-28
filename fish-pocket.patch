@@ -34,7 +34,7 @@ index 335bf28..b520f96 100644
  
  These connections happen only when you use the related feature, and the data goes directly to that party, not through us:
 diff --git a/README.md b/README.md
-index 904e8da..a94bd32 100644
+index 904e8da..7fc60cb 100644
 --- a/README.md
 +++ b/README.md
 @@ -170,6 +170,22 @@ cd fish-pocket && scripts/run-sim.sh
@@ -43,7 +43,7 @@ index 904e8da..a94bd32 100644
  
 +### 锁屏 Siri 提醒测试版
 +
-+如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。生成的 `*-adhoc-resignable.ipa` 是供递归重新签名的 iPhone 真机包，版本管理沿用 `01_iPhone安装包`。它会移除分享扩展、桌面小组件 / 实时活动和 Watch App，只保留主 App；随后按嵌套顺序为全部动态框架及主 App 写入经过严格校验的临时签名和可替换签名槽，避免手机签名工具在无签名主程序上扩槽时破坏 Mach-O。签名工具仍须用同一证书替换全部临时签名，并嵌入匹配的描述文件。它本身不是可直接安装的 Apple 正式签名包。
++如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。生成的 `*-nosymlink-freshid-resignable.ipa` 是供递归重新签名的 iPhone 真机包，版本管理沿用 `01_iPhone安装包`。它会移除分享扩展、桌面小组件 / 实时活动和 Watch App，把 npm 符号链接实体化，并使用新的 Bundle ID 避开手机签名工具的旧包缓存；随后按嵌套顺序为全部动态框架及主 App 写入经过严格校验的 4KB 代码页临时签名，给替换后的 CodeDirectory 预留更大空间。签名工具仍须用同一证书替换全部临时签名，并嵌入匹配的描述文件。它本身不是可直接安装的 Apple 正式签名包。
 +
 +在装有 Xcode 27.2 的 Mac 上，先在 Xcode 登录可为目标 iPhone 签名的开发者团队，并登记这台 iPhone。然后从项目目录导出签名 IPA。
 +
@@ -961,7 +961,7 @@ index 1d4d64d..1e1658e 100644
 \ No newline at end of file
 +}
 diff --git a/app/project.yml b/app/project.yml
-index 05a97b6..761e075 100644
+index 05a97b6..c7184e5 100644
 --- a/app/project.yml
 +++ b/app/project.yml
 @@ -26,11 +26,13 @@ settings:
@@ -970,8 +970,8 @@ index 05a97b6..761e075 100644
      # App Store and GitHub releases do bump it, or the update check never sees them.
 -    MARKETING_VERSION: "1.2.2"
 -    CURRENT_PROJECT_VERSION: "12"
-+    MARKETING_VERSION: "1.2.3"
-+    CURRENT_PROJECT_VERSION: "13"
++    MARKETING_VERSION: "1.2.4"
++    CURRENT_PROJECT_VERSION: "14"
      # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
      SWIFT_EMIT_LOC_STRINGS: YES
      LOCALIZATION_PREFERS_STRING_CATALOGS: YES
@@ -1179,10 +1179,10 @@ index e80b7a6..5259b83 100644
    } else {
 diff --git a/scripts/build-import-ipa.sh b/scripts/build-import-ipa.sh
 new file mode 100644
-index 0000000..de36da6
+index 0000000..7918930
 --- /dev/null
 +++ b/scripts/build-import-ipa.sh
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,158 @@
 +#!/usr/bin/env bash
 +# Build a device IPA whose ad-hoc signatures can be replaced by a sideloading tool.
 +set -euo pipefail
@@ -1196,7 +1196,7 @@ index 0000000..de36da6
 +products="$root/app/build/ImportIPA"
 +mkdir -p "$products"
 +build_dir="$(mktemp -d "$products/build.XXXXXX")"
-+bundle_id="com.fishpocket.voicereminders.import"
++bundle_id="com.fishpocket.voicereminders.signfix2"
 +
 +(
 +  unset CI_BUILD_NUMBER FISH_POCKET_API_URL
@@ -1219,6 +1219,17 @@ index 0000000..de36da6
 +fi
 +executable="$(plutil -extract CFBundleExecutable raw -o - "$info")"
 +xcrun lipo -verify_arch arm64 "$app/$executable"
++
++# Match the package edits remembered by the user's on-device signer before the
++# resource seal is made. Rewriting these values after signing would invalidate
++# the main bundle's special slots even when the executable itself is unchanged.
++/usr/libexec/PlistBuddy -c 'Set :MinimumOSVersion 10.0' "$info"
++/usr/libexec/PlistBuddy -c 'Set :UIFileSharingEnabled true' "$info" 2>/dev/null ||
++  /usr/libexec/PlistBuddy -c 'Add :UIFileSharingEnabled bool true' "$info"
++/usr/libexec/PlistBuddy -c 'Set :LSSupportsOpeningDocumentsInPlace true' "$info" 2>/dev/null ||
++  /usr/libexec/PlistBuddy -c 'Add :LSSupportsOpeningDocumentsInPlace bool true' "$info"
++/usr/libexec/PlistBuddy -c 'Delete :UIDeviceFamily' "$info" 2>/dev/null || true
++/usr/libexec/PlistBuddy -c 'Delete :UISupportedDevices' "$info" 2>/dev/null || true
 +
 +# Xcode leaves the outer app, extensions and watch app unsigned when
 +# CODE_SIGNING_ALLOWED=NO, while Python's installer ad-hoc signs its extension
@@ -1258,13 +1269,37 @@ index 0000000..de36da6
 +  fi
 +done < <(find "$app" -depth -type d \( -name '*.framework' -o -name '*.app' \) -print0)
 +
++# Several npm command shims are symbolic links. Some iOS-native ZIP/signing
++# engines extract them as ordinary files but still seal them as links, which
++# produces errSecCSBadResource ("a sealed resource is missing or invalid").
++# Materialize every link before CodeResources is generated so extraction and
++# repacking have one unambiguous representation.
++materialized_links=0
++while IFS= read -r -d '' link; do
++  if [[ ! -f "$link" ]]; then
++    echo "Expected a file symlink but found an unsupported link: $link" >&2
++    exit 1
++  fi
++  materialized="$link.materialized"
++  cp -L -p -- "$link" "$materialized"
++  rm -f -- "$link"
++  mv -- "$materialized" "$link"
++  materialized_links=$((materialized_links + 1))
++done < <(find "$app" -type l -print0)
++
++if find "$app" -type l -print -quit | grep -q .; then
++  echo "The import app still contains symbolic links." >&2
++  exit 1
++fi
++xattr -cr "$app"
++
 +# Recreate structurally valid, replaceable signature slots. Sign inner code
 +# before its container, matching Apple's required nesting order. The main app
 +# intentionally receives no protected entitlements here: the installation tool
 +# must derive its final entitlements from the selected provisioning profile.
 +signed_frameworks=0
 +while IFS= read -r -d '' framework; do
-+  codesign --force --sign - --timestamp=none --generate-entitlement-der "$framework"
++  codesign --force --sign - --timestamp=none --generate-entitlement-der --pagesize 4096 "$framework"
 +  codesign --verify --strict --verbose=2 "$framework"
 +  signed_frameworks=$((signed_frameworks + 1))
 +done < <(find "$app/Frameworks" -depth -type d -name '*.framework' -print0)
@@ -1274,7 +1309,7 @@ index 0000000..de36da6
 +  exit 1
 +fi
 +
-+codesign --force --sign - --timestamp=none --generate-entitlement-der "$app"
++codesign --force --sign - --timestamp=none --generate-entitlement-der --pagesize 4096 "$app"
 +codesign --verify --deep --strict --verbose=4 "$app"
 +
 +if [[ ! -d "$app/_CodeSignature" ]] ||
@@ -1297,14 +1332,15 @@ index 0000000..de36da6
 +release_dir="$release_root/01_iPhone安装包"
 +mkdir -p "$release_dir"
 +timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
-+name="FishPocketVoice-v$version-build$build-$timestamp-${build_dir##*.}-adhoc-resignable.ipa"
++name="FishPocketVoice-v$version-build$build-$timestamp-${build_dir##*.}-nosymlink-freshid-resignable.ipa"
 +payload="$build_dir/Payload"
 +mkdir "$payload"
 +ditto "$app" "$payload/DshIOS.app"
 +ditto -c -k --keepParent "$payload" "$build_dir/$name"
 +unzip -tq "$build_dir/$name"
 +mv "$build_dir/$name" "$release_dir/$name"
-+printf 'Ad-hoc signed IPA with replaceable signature slots: %s\n' "$release_dir/$name"
++printf 'No-symlink IPA with 4K-page replaceable signature slots (%d links materialized): %s\n' \
++  "$materialized_links" "$release_dir/$name"
 diff --git a/scripts/export-siri-reminders-ipa.sh b/scripts/export-siri-reminders-ipa.sh
 new file mode 100644
 index 0000000..75a3023
