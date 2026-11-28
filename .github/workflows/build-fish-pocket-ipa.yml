@@ -6,6 +6,7 @@ on:
     branches: ["main"]
     paths:
       - fish-pocket.patch
+      - voice-task-v1.3.0.patch
       - ipa-delivery-cert.pem
       - .github/workflows/build-fish-pocket-ipa.yml
 
@@ -38,9 +39,11 @@ jobs:
           path: fish-pocket
           persist-credentials: false
 
-      - name: Apply the voice reminder changes
+      - name: Apply the v1.3 voice task changes
         working-directory: fish-pocket
-        run: git apply "$GITHUB_WORKSPACE/build-input/fish-pocket.patch"
+        run: |
+          git apply "$GITHUB_WORKSPACE/build-input/fish-pocket.patch"
+          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.3.0.patch"
 
       - uses: actions/setup-node@v5
         with:
@@ -58,7 +61,7 @@ jobs:
       - name: Upload short-lived IPA artifact
         uses: actions/upload-artifact@v6
         with:
-          name: FishPocketVoice-resignable-ipa
+          name: DaFeiYuVoice-v1.3.0-resignable-ipa
           path: fish-pocket/01_iPhone安装包/*-resignable.ipa
           compression-level: 0
           retention-days: 1
@@ -75,8 +78,8 @@ jobs:
           ipa="$1"
           tag="fish-pocket-voice-ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           result="$(gh release create "$tag" "$ipa" --repo "$GITHUB_REPOSITORY" \
-            --draft --target "$GITHUB_SHA" --title "Fish Pocket Voice v1.2.4 IPA" \
-            --notes "iPhoneOS ARM64 no-symlink IPA with fresh bundle ID and 4K-page replaceable signature slots.")"
+            --draft --target "$GITHUB_SHA" --title "大肥鱼语音助手 v1.3.0 IPA" \
+            --notes "Siri voice-task build: Chinese app name, automatic task submission and spoken result. iPhoneOS ARM64 no-symlink IPA with 4K-page replaceable signature slots.")"
           printf 'IPA_DRAFT_RELEASE=%s\n' "$result"
           printf 'IPA_SHA256=%s\n' "$(shasum -a 256 "$ipa" | awk '{print $1}')"
           printf 'IPA_BYTES=%s\n' "$(wc -c < "$ipa" | tr -d '[:space:]')"
