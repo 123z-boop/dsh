@@ -7,6 +7,7 @@ on:
     paths:
       - fish-pocket.patch
       - voice-task-v1.3.0.patch
+      - voice-task-v1.4.0.patch
       - ipa-delivery-cert.pem
       - .github/workflows/build-fish-pocket-ipa.yml
 
@@ -39,11 +40,12 @@ jobs:
           path: fish-pocket
           persist-credentials: false
 
-      - name: Apply the v1.3 voice task changes
+      - name: Apply the v1.4 compact task and Live Activity changes
         working-directory: fish-pocket
         run: |
           git apply "$GITHUB_WORKSPACE/build-input/fish-pocket.patch"
           git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.3.0.patch"
+          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.4.0.patch"
 
       - uses: actions/setup-node@v5
         with:
@@ -61,7 +63,7 @@ jobs:
       - name: Upload short-lived IPA artifact
         uses: actions/upload-artifact@v6
         with:
-          name: DaFeiYuVoice-v1.3.0-resignable-ipa
+          name: DaFeiYuVoice-v1.4.0-hybrid-resignable-ipa
           path: fish-pocket/01_iPhone安装包/*-resignable.ipa
           compression-level: 0
           retention-days: 1
@@ -73,31 +75,18 @@ jobs:
         run: |
           set -euo pipefail
           set -- fish-pocket/01_iPhone安装包/*-resignable.ipa
-          test "$#" -eq 1
-          test -f "$1"
-          ipa="$1"
+          test "$#" -eq 2
+          for ipa in "$@"; do test -f "$ipa"; done
           tag="fish-pocket-voice-ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          result="$(gh release create "$tag" "$ipa" --repo "$GITHUB_REPOSITORY" \
-            --draft --target "$GITHUB_SHA" --title "大肥鱼语音助手 v1.3.0 IPA" \
-            --notes "Siri voice-task build: Chinese app name, automatic task submission and spoken result. iPhoneOS ARM64 no-symlink IPA with 4K-page replaceable signature slots.")"
+          result="$(gh release create "$tag" "$@" --repo "$GITHUB_REPOSITORY" \
+            --draft --target "$GITHUB_SHA" --title "大肥鱼语音助手 v1.4.0 IPA" \
+            --notes "Hybrid v1.4 build: in-app compact task window, immediate Live Activity, native-first control and automatic iCTRL start/stop. Includes island primary and no-island fallback IPAs.")"
           printf 'IPA_DRAFT_RELEASE=%s\n' "$result"
-          printf 'IPA_SHA256=%s\n' "$(shasum -a 256 "$ipa" | awk '{print $1}')"
-          printf 'IPA_BYTES=%s\n' "$(wc -c < "$ipa" | tr -d '[:space:]')"
-          printf 'IPA_FILENAME=%s\n' "$(basename "$ipa")"
-          asset="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=25" \
-            --jq ".[] | select(.tag_name == \"$tag\") | .assets[] | .url" || true)"
-          if [[ -n "$asset" ]]; then
-            headers="$(mktemp)"
-            curl -sS --max-time 12 -D "$headers" -o /dev/null \
-              -H 'Accept: application/octet-stream' -H "Authorization: Bearer $GH_TOKEN" "$asset" || true
-            url="$(grep -i '^location:' "$headers" | head -n 1 | cut -d ' ' -f 2- | tr -d '\r' || true)"
-            if [[ "$url" == https://* ]]; then
-              envelope="$(printf '%s' "$url" | openssl cms -encrypt -binary -aes256 -outform DER \
-                build-input/ipa-delivery-cert.pem | base64 | tr -d '\r\n')"
-              printf 'IPA_DOWNLOAD_ENVELOPE=%s\n' "$envelope"
-            fi
-          fi
-
+          for ipa in "$@"; do
+            printf 'IPA_SHA256=%s\n' "$(shasum -a 256 "$ipa" | awk '{print $1}')"
+            printf 'IPA_BYTES=%s\n' "$(wc -c < "$ipa" | tr -d '[:space:]')"
+            printf 'IPA_FILENAME=%s\n' "$(basename "$ipa")"
+          done
       - name: Report build result
         if: always()
         env:
