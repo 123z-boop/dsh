@@ -1,5 +1,5 @@
 diff --git a/CLAUDE.md b/CLAUDE.md
-index 663235a..7dd03d4 100644
+index 663235aebafbe3d1459d0931ec25d553a695c630..7dd03d40130e989b47352b9c6432441853e019f3 100644
 --- a/CLAUDE.md
 +++ b/CLAUDE.md
 @@ -191,7 +191,7 @@ Agent 用的 `browser` 工具有哪些动作、各要什么参数、给模型看
@@ -12,7 +12,7 @@ index 663235a..7dd03d4 100644
  - 操作在 `app/DshIOS/ShortcutIntents.swift`，「新对话」「打开 Mini App」「打开网页版」在 `app/Shared`（小组件和控制中心也用）。「打开 Mini App」「打开网页版」也是把它们放到主屏幕、点开不经过网页的办法之一（见 Mini Apps 一节的「放到主屏幕」）。Siri 说法和「快捷指令」首页的格子在 `app/DshIOS/AppShortcuts.swift`，说法的译文在 `app/DshIOS/AppShortcuts.xcstrings`，`scripts/sync-strings.sh` 不管它，要手动补齐各语言；每句说法都必须带上 App 名。
  - Bot 和 Mini App 的列表来自 App Group 里 App 写好的文件（`Share/targets.json`、`mini-apps.json`），系统读它们不需要引擎。列表变了要调 `DshShortcuts.updateAppShortcutParameters()`，Siri 才认得新名字。
 diff --git a/PRIVACY.md b/PRIVACY.md
-index 335bf28..b520f96 100644
+index 335bf2857cd29be4b0cae0bb461a4a35566c0049..b520f96aec77afc16967e8c2bb4e74add039b8ad 100644
 --- a/PRIVACY.md
 +++ b/PRIVACY.md
 @@ -20,6 +20,8 @@ Fish Pocket 是独立的开源社区项目，与深度求索（DeepSeek）不存
@@ -34,7 +34,7 @@ index 335bf28..b520f96 100644
  
  These connections happen only when you use the related feature, and the data goes directly to that party, not through us:
 diff --git a/README.md b/README.md
-index 904e8da..2af1b01 100644
+index 904e8da23341284ebfc32a3221fd50316d04c90a..71062c75b2c9f1ecf5c8897e2230d6fbe10025fa 100644
 --- a/README.md
 +++ b/README.md
 @@ -170,6 +170,22 @@ cd fish-pocket && scripts/run-sim.sh
@@ -43,7 +43,7 @@ index 904e8da..2af1b01 100644
  
 +### 锁屏 Siri 提醒测试版
 +
-+如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `iPhone IPA for import`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。生成的 `*-import.ipa` 是供重新签名的 iPhone 真机包，版本管理沿用 `01_iPhone安装包`。
++如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。生成的 `*-clean-import.ipa` 是供递归重新签名的 iPhone 真机包，版本管理沿用 `01_iPhone安装包`。它会移除旧签名、分享扩展、桌面小组件 / 实时活动和 Watch App，只保留主 App，避免签名工具遗漏嵌套目标；签名工具仍须为主 App 和 `Frameworks` 下的所有动态框架使用同一证书重新签名并嵌入匹配的描述文件。它本身不是可直接安装的 Apple 签名包。
 +
 +在装有 Xcode 27.2 的 Mac 上，先在 Xcode 登录可为目标 iPhone 签名的开发者团队，并登记这台 iPhone。然后从项目目录导出签名 IPA。
 +
@@ -61,7 +61,7 @@ index 904e8da..2af1b01 100644
  
  iOS 不允许 App 创建子进程，也不允许运行下载的二进制。所以这里不模拟 Linux 虚拟机，而是把 Node、Python 这些运行时以原生代码嵌进 App，再用 DSH 自己的服务接缝换掉“执行世界”。引擎文件一行都没改。
 diff --git a/app/DshIOS/AppShortcuts.swift b/app/DshIOS/AppShortcuts.swift
-index 4bc1e35..9c32e07 100644
+index 4bc1e35ab2de325cdf31788c5ad777354ccc07e9..9c32e07bec6888eec94632ecbcce5b572436bf67 100644
 --- a/app/DshIOS/AppShortcuts.swift
 +++ b/app/DshIOS/AppShortcuts.swift
 @@ -54,5 +54,11 @@ struct DshShortcuts: AppShortcutsProvider {
@@ -77,7 +77,7 @@ index 4bc1e35..9c32e07 100644
      }
  }
 diff --git a/app/DshIOS/AppShortcuts.xcstrings b/app/DshIOS/AppShortcuts.xcstrings
-index 14215b6..4f24dc0 100644
+index 14215b64416c2e6191f91ee46555c61f3b058e01..4f24dc03305505fe9cdfb9ec10c0d403185b8ec7 100644
 --- a/app/DshIOS/AppShortcuts.xcstrings
 +++ b/app/DshIOS/AppShortcuts.xcstrings
 @@ -1,6 +1,40 @@
@@ -123,7 +123,7 @@ index 14215b6..4f24dc0 100644
          "en" : {
 diff --git a/app/DshIOS/SiriReminderIntent.swift b/app/DshIOS/SiriReminderIntent.swift
 new file mode 100644
-index 0000000..9835eee
+index 0000000000000000000000000000000000000000..9835eeea6da53ce46cf0f06ba9f3a63e299e2b08
 --- /dev/null
 +++ b/app/DshIOS/SiriReminderIntent.swift
 @@ -0,0 +1,67 @@
@@ -195,7 +195,7 @@ index 0000000..9835eee
 +    }
 +}
 diff --git a/app/DshIOS/Views/SettingsView.swift b/app/DshIOS/Views/SettingsView.swift
-index 22453f5..e4cbb2c 100644
+index 22453f58bc8595f78db6c2a964d69495b4ac60a8..e4cbb2ce6d98982117073fe57658246af7b26b71 100644
 --- a/app/DshIOS/Views/SettingsView.swift
 +++ b/app/DshIOS/Views/SettingsView.swift
 @@ -115,6 +115,9 @@ private struct SettingsList: View {
@@ -209,7 +209,7 @@ index 22453f5..e4cbb2c 100644
                      row("朗读", "speaker.wave.2", readingSummary)
                  }
 diff --git a/app/DshIOS/Views/ShortcutsGuidePage.swift b/app/DshIOS/Views/ShortcutsGuidePage.swift
-index e7b632e..8e9ae76 100644
+index e7b632e6340ff6f423b504a4b742005d7892b543..8e9ae769cf6482a75926e2b12cfe6d69e5ae6f3f 100644
 --- a/app/DshIOS/Views/ShortcutsGuidePage.swift
 +++ b/app/DshIOS/Views/ShortcutsGuidePage.swift
 @@ -71,13 +71,14 @@ struct ShortcutsGuidePage: View {
@@ -230,7 +230,7 @@ index e7b632e..8e9ae76 100644
      private var actions: some View {
 diff --git a/app/DshIOS/Views/SiriReminderSettingsPage.swift b/app/DshIOS/Views/SiriReminderSettingsPage.swift
 new file mode 100644
-index 0000000..29cc833
+index 0000000000000000000000000000000000000000..29cc833f461e7adb16c4c24604ea74d2747865af
 --- /dev/null
 +++ b/app/DshIOS/Views/SiriReminderSettingsPage.swift
 @@ -0,0 +1,28 @@
@@ -263,7 +263,7 @@ index 0000000..29cc833
 +    }
 +}
 diff --git a/app/Shared/Localizable.xcstrings b/app/Shared/Localizable.xcstrings
-index 1d4d64d..1e1658e 100644
+index 1d4d64dfd18e2790d24aa97d3ff9e977dfdf5c62..1e1658ee4a52684b8bc74b01faaf194ea62e7d69 100644
 --- a/app/Shared/Localizable.xcstrings
 +++ b/app/Shared/Localizable.xcstrings
 @@ -1,6 +1,686 @@
@@ -961,7 +961,7 @@ index 1d4d64d..1e1658e 100644
 \ No newline at end of file
 +}
 diff --git a/app/project.yml b/app/project.yml
-index 05a97b6..4a56cdc 100644
+index 05a97b6506c598b4d5b16c937c4b5577747cc4c3..4a56cdcebee0054301bef7352ef3f50c23038c11 100644
 --- a/app/project.yml
 +++ b/app/project.yml
 @@ -31,6 +31,8 @@ settings:
@@ -1067,7 +1067,7 @@ index 05a97b6..4a56cdc 100644
          ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
          # Archived inside the iPhone app, not as a product of its own.
 diff --git a/native/ios-native/DshNativeBridge.h b/native/ios-native/DshNativeBridge.h
-index 185fe1b..57ab7d1 100644
+index 185fe1bce505d22a82b1325f61f6770e89855942..57ab7d1454a77e9000abffaee0b1a2055397b2c3 100644
 --- a/native/ios-native/DshNativeBridge.h
 +++ b/native/ios-native/DshNativeBridge.h
 @@ -104,6 +104,10 @@ extern NSString *const DshNativeActionDeleted;
@@ -1082,7 +1082,7 @@ index 185fe1b..57ab7d1 100644
  /// no bridge refuses rather than acting unattended.
  void DshNativeSetBridge(id<DshNativeBridging> _Nullable bridge);
 diff --git a/native/ios-native/caps_reminders.m b/native/ios-native/caps_reminders.m
-index e80b7a6..5259b83 100644
+index e80b7a6f582b3d4887742506f105e7b66abcdfac..5259b8341b5b9968ffd0916fc191300e42b63f4d 100644
 --- a/native/ios-native/caps_reminders.m
 +++ b/native/ios-native/caps_reminders.m
 @@ -5,13 +5,13 @@
@@ -1172,10 +1172,10 @@ index e80b7a6..5259b83 100644
    } else {
 diff --git a/scripts/build-import-ipa.sh b/scripts/build-import-ipa.sh
 new file mode 100644
-index 0000000..b6b25fa
+index 0000000000000000000000000000000000000000..cc8cf973b9e97ce7267fbd083eae3be8ceed7831
 --- /dev/null
 +++ b/scripts/build-import-ipa.sh
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,95 @@
 +#!/usr/bin/env bash
 +# Build a device IPA for a sideloading tool to sign.
 +set -euo pipefail
@@ -1213,6 +1213,42 @@ index 0000000..b6b25fa
 +executable="$(plutil -extract CFBundleExecutable raw -o - "$info")"
 +xcrun lipo -verify_arch arm64 "$app/$executable"
 +
++# Xcode leaves the outer app, extensions and watch app unsigned when
++# CODE_SIGNING_ALLOWED=NO, while Python's installer ad-hoc signs its extension
++# frameworks. That mixed state makes some sideloading tools keep stale inner
++# signatures or miss one of the nested targets. iOS then reports an incomplete
++# signature. This import package intentionally contains one clean, unsigned app
++# so the installer can assign one identity and profile recursively.
++for nested in "$app/PlugIns" "$app/Watch"; do
++  if [[ -e "$nested" ]]; then
++    case "$nested" in
++      "$app"/*) rm -rf -- "$nested" ;;
++      *) echo "Refusing to remove an unexpected nested path: $nested" >&2; exit 1 ;;
++    esac
++  fi
++done
++
++while IFS= read -r -d '' bundle; do
++  if codesign -d "$bundle" >/dev/null 2>&1; then
++    codesign --remove-signature "$bundle"
++  fi
++done < <(find "$app" -depth -type d \( -name '*.framework' -o -name '*.appex' -o -name '*.app' \) -print0)
++
++find "$app" -type d -name _CodeSignature -prune -exec rm -rf -- {} +
++find "$app" -type f -name embedded.mobileprovision -delete
++
++if [[ -d "$app/PlugIns" || -d "$app/Watch" ]] ||
++   find "$app" \( -type d -name _CodeSignature -o -type f -name embedded.mobileprovision \) +     -print -quit | grep -q .; then
++  echo "The import app still contains nested targets or signing material." >&2
++  exit 1
++fi
++while IFS= read -r -d '' bundle; do
++  if codesign -d "$bundle" >/dev/null 2>&1; then
++    echo "A stale signature remains on $bundle." >&2
++    exit 1
++  fi
++done < <(find "$app" -depth -type d \( -name '*.framework' -o -name '*.app' \) -print0)
++
 +version="$(plutil -extract CFBundleShortVersionString raw -o - "$info")"
 +build="$(plutil -extract CFBundleVersion raw -o - "$info")"
 +if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ || ! "$build" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
@@ -1227,17 +1263,17 @@ index 0000000..b6b25fa
 +release_dir="$release_root/01_iPhone安装包"
 +mkdir -p "$release_dir"
 +timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
-+name="FishPocketVoice-v$version-build$build-$timestamp-${build_dir##*.}-import.ipa"
++name="FishPocketVoice-v$version-build$build-$timestamp-${build_dir##*.}-clean-import.ipa"
 +payload="$build_dir/Payload"
 +mkdir "$payload"
 +ditto "$app" "$payload/DshIOS.app"
 +ditto -c -k --keepParent "$payload" "$build_dir/$name"
 +unzip -tq "$build_dir/$name"
 +mv "$build_dir/$name" "$release_dir/$name"
-+printf 'IPA for signing: %s\n' "$release_dir/$name"
++printf 'Clean IPA for recursive signing: %s\n' "$release_dir/$name"
 diff --git a/scripts/export-siri-reminders-ipa.sh b/scripts/export-siri-reminders-ipa.sh
 new file mode 100644
-index 0000000..75a3023
+index 0000000000000000000000000000000000000000..75a3023bb3d96e62a1c00ce0b1fde80f053b630c
 --- /dev/null
 +++ b/scripts/export-siri-reminders-ipa.sh
 @@ -0,0 +1,114 @@
@@ -1355,3 +1391,4 @@ index 0000000..75a3023
 +fi
 +mv "$exported_ipa" "$ipa"
 +printf 'Signed IPA: %s\n' "$ipa"
+
