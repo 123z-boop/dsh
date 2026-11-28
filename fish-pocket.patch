@@ -1179,10 +1179,10 @@ index e80b7a6..5259b83 100644
    } else {
 diff --git a/scripts/build-import-ipa.sh b/scripts/build-import-ipa.sh
 new file mode 100644
-index 0000000..7918930
+index 0000000..186e592
 --- /dev/null
 +++ b/scripts/build-import-ipa.sh
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,161 @@
 +#!/usr/bin/env bash
 +# Build a device IPA whose ad-hoc signatures can be replaced by a sideloading tool.
 +set -euo pipefail
@@ -1276,12 +1276,15 @@ index 0000000..7918930
 +# repacking have one unambiguous representation.
 +materialized_links=0
 +while IFS= read -r -d '' link; do
-+  if [[ ! -f "$link" ]]; then
-+    echo "Expected a file symlink but found an unsupported link: $link" >&2
++  materialized="$link.materialized"
++  if [[ -f "$link" ]]; then
++    cp -L -p -- "$link" "$materialized"
++  elif [[ -d "$link" ]]; then
++    cp -R -L -p -- "$link" "$materialized"
++  else
++    echo "Found a broken or unsupported symbolic link: $link" >&2
 +    exit 1
 +  fi
-+  materialized="$link.materialized"
-+  cp -L -p -- "$link" "$materialized"
 +  rm -f -- "$link"
 +  mv -- "$materialized" "$link"
 +  materialized_links=$((materialized_links + 1))
