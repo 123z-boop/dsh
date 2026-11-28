@@ -1,0 +1,1303 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6a2b120..7a7b2f4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -196,7 +196,9 @@ App 给系统提供新对话、打开 Bot、打开 Mini App、打开网页版、
+ - 操作在 `app/DshIOS/ShortcutIntents.swift`，「新对话」「打开 Mini App」「打开网页版」在 `app/Shared`（小组件和控制中心也用）。「打开 Mini App」「打开网页版」也是把它们放到主屏幕、点开不经过网页的办法之一（见 Mini Apps 一节的「放到主屏幕」）。Siri 说法和「快捷指令」首页的格子在 `app/DshIOS/AppShortcuts.swift`，说法的译文在 `app/DshIOS/AppShortcuts.xcstrings`，`scripts/sync-strings.sh` 不管它，要手动补齐各语言；每句说法都必须带上 App 名。
+ - Bot 和 Mini App 的列表来自 App Group 里 App 写好的文件（`Share/targets.json`、`mini-apps.json`），系统读它们不需要引擎。列表变了要调 `DshShortcuts.updateAppShortcutParameters()`，Siri 才认得新名字。
+ - 「执行语音任务」由 Siri 收集一段文字，再打开 App 交给本机引擎的新会话立即发送；最终回复由「设置 → 朗读」选中的服务自动朗读。通用 Agent 任务可能很长，也可能等待审批，所以不要把它改成锁屏后台 Intent；锁屏下由系统先完成 Face ID，再在前台继续。只有「新建提醒」是无需打开 App 的锁屏后台操作。
+-- Siri 语音任务默认由 `CompactTaskWindow` 显示应用内半屏会话；设置里的「语音任务半屏窗」可以关掉自动弹出。关闭半屏只清掉展示状态，不能释放或停止会话；普通对话顶栏的「半屏显示」使用同一视图。语音任务从第一轮开始立即建立 Live Activity，灵动岛显示详细步骤，锁屏卡只保留标题、状态和时长。
++- Siri 语音任务创建会话时由 `LiveActivityController.startVoiceTask` 立即建立 Live Activity；灵动岛显示详细步骤，锁屏卡只保留标题、状态和时长，点击通过 session deep link 回到对应会话。任意 App 外悬浮半屏不属于普通 iOS App 能力，因此不提供伪半屏入口。
++- `phone_control_service` 独占 iCTRL 的启动流程：先探测 `/whoami`，未就绪只启动一次，再轮询最多 30 秒；模型不得用 `open_url` 或固定 sleep 绕过。App 只自动停止自己标记为 owned 的会话。
++- `BackgroundKeeper` 的主开关是「后台运行大肥鱼」；进入 inactive 时先启动静音音频，设置页显示 foreground/active/interrupted/failed 状态。iOS 26+ 同一主开关还启用 continued-processing task，较早系统仍受 iOS 挂起和内存终止规则限制。
+ - 操作其他 App 时先按 `engine/skills/ios-environment/references/phone-control.md` 选择本机能力；只有没有原生接口时才自动用 `open_url` 启动 iCTRL。`PhoneAutomationCoordinator` 在 turn 结束或回到本 App 等待用户时请求 `ictrl://stop`。Automation Running 是 XCUITest 的系统安全提示，不能隐藏、替换或伪装成灵动岛。
+ - 「打开 Bot」「打开 Mini App」的参数必须是必填。改成选填后，系统在「快捷指令」首页就不再按 Bot、按 Mini App 展开格子。
+ - iOS 26 及以前，新建自动化时那排 App 格子只列基础操作，选不了具体是哪个 Bot，所以要走「新建空白自动化」（iOS 26 叫「创建新快捷指令」）再搜「Bot」：iOS 18 起搜索结果直接列出每个 Bot，iOS 17 只有「打开 Bot」，加上后再点参数选。iOS 27 起自动化并进了普通快捷指令：先点「自动化」设触发条件，再搜「Bot」点选，返回即保存。这些步骤写在探索页的「快捷指令」教程里（`ShortcutsGuidePage`），按系统版本各一套。系统改了这套界面，或者新增、改名了操作，就去 iOS 17、18、26、27 的模拟器上照着走一遍，再改教程。
+diff --git a/README.md b/README.md
+index e65af7c..afe4adf 100644
+--- a/README.md
++++ b/README.md
+@@ -172,7 +172,7 @@ DEVELOPMENT_TEAM=<你的团队 ID> scripts/run-device.sh
+ 
+ ### 大肥鱼 Siri 语音任务测试版
+ 
+-如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。v1.4 会同时生成 `*-hybrid-island-*-resignable.ipa` 和 `*-hybrid-noisland-*-resignable.ipa`，版本管理沿用 `01_iPhone安装包`。桌面显示名是「大肥鱼」，Siri 指令「用大肥鱼执行任务」会先收集口述内容，再打开 App 自动发送给本机 DSH 引擎；默认出现可拉到全屏的半屏任务窗，关闭小窗不会停止任务，完成后按「设置 → 朗读」自动念出结果。任务优先使用无需接管屏幕的本机能力，确需点按其他 App 时自动启动 iCTRL，并在完成或返回等待用户时请求停止；iOS 自己显示的 Automation Running 提示不能由 App 隐藏。
++如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。v1.4.1 会同时生成 `*-hybrid-island-*-resignable.ipa` 和 `*-hybrid-noisland-*-resignable.ipa`，版本管理沿用 `01_iPhone安装包`。桌面显示名是「大肥鱼」，Siri 指令「用大肥鱼执行任务」会先收集口述内容，再打开 App 自动发送给本机 DSH 引擎，并在任务建立时创建灵动岛/锁屏实时活动；点灵动岛会回到对应会话，完成后按「设置 → 朗读」自动念出结果。设置里的「后台运行大肥鱼」控制离开前台后的静音保活，并显示真实运行状态。任务优先使用无需接管屏幕的本机能力，确需点按其他 App 时只启动一次 iCTRL，等待 `/whoami` 真正就绪后才继续，并在完成或返回等待用户时请求停止；iOS 自己显示的 Automation Running 提示不能由 App 隐藏。
+ 
+ 主版只保留 Live Activity 扩展，灵动岛显示状态、步骤和时长，锁屏卡保持最简；备用版不含扩展，用于手机签名工具不能递归签署 `.appex` 时回退。两版都会移除分享扩展和 Watch App、实体化 npm 符号链接；主版按 Framework → Live Activity 扩展 → 主 App 的嵌套顺序写入并严格校验 4KB 代码页临时签名，备用版在移除扩展后重新封印主 App。签名工具仍须用同一证书替换所有临时签名，并为主 App（以及主版扩展）嵌入匹配的描述文件。它们本身不是可直接安装的 Apple 正式签名包。
+ 
+diff --git a/app/DshIOS/BackgroundKeeper.swift b/app/DshIOS/BackgroundKeeper.swift
+index 6079828..f598fa7 100644
+--- a/app/DshIOS/BackgroundKeeper.swift
++++ b/app/DshIOS/BackgroundKeeper.swift
+@@ -1,5 +1,6 @@
+ import AVFoundation
+ import BackgroundTasks
++import Observation
+ import SwiftUI
+ import UIKit
+ 
+@@ -17,7 +18,7 @@ import UIKit
+ ///   `BGContinuedProcessingTask` when the app leaves the screen with sessions
+ ///   running, so a turn can finish off screen; the system shows its progress and
+ ///   the user can stop it there. Not submitted for work the user watches to the end.
+-@MainActor
++@MainActor @Observable
+ final class BackgroundKeeper {
+     static let shared = BackgroundKeeper()
+     static let enabledKey = "backgroundKeepAlive"
+@@ -27,8 +28,25 @@ final class BackgroundKeeper {
+ 
+     /// Silent audio.
+     var enabled: Bool { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true }
+-    /// Continued-processing tasks.
+-    var continuedEnabled: Bool { UserDefaults.standard.bool(forKey: Self.continuedKey) }
++    /// On systems that provide continued processing, the master background switch owns it too.
++    var continuedEnabled: Bool { enabled }
++
++    enum RunState: Equatable {
++        case foreground, disabled, starting, active, interrupted, failed(String)
++    }
++
++    private(set) var runState: RunState = .foreground
++
++    var statusSummary: String {
++        switch runState {
++        case .foreground: String(localized: "前台运行")
++        case .disabled: String(localized: "已停用")
++        case .starting: String(localized: "正在启动…")
++        case .active: String(localized: "后台保活中")
++        case .interrupted: String(localized: "音频被打断，正在恢复…")
++        case .failed(let message): String(localized: "启动失败") + "：" + message
++        }
++    }
+ 
+     private var inBackground = false
+     /// A voice call is on (`setCallActive`).
+@@ -48,7 +66,15 @@ final class BackgroundKeeper {
+     private var halted = false
+     private let audio = SilentAudio()
+ 
+-    private init() {}
++    private init() {
++        audio.onRestart = { [weak self] result in
++            guard let self else { return }
++            switch result {
++            case .success: self.runState = self.inBackground ? .active : .foreground
++            case .failure(let error): self.runState = .failed(error.localizedDescription)
++            }
++        }
++    }
+ 
+     func attach(refresh: @escaping () async -> Void) {
+         self.refresh = refresh
+@@ -72,8 +98,14 @@ final class BackgroundKeeper {
+     /// the app leaves the screen (requests can only be submitted in the foreground).
+     func settingsChanged() {
+         if !continuedEnabled { finishContinued() }
+-        guard inBackground else { return }
+-        if enabled && !callActive { audio.start() } else { audio.stop() }
++        guard inBackground || leaving else {
++            runState = enabled ? .foreground : .disabled
++            return
++        }
++        if enabled && !callActive { startAudio() } else {
++            audio.stop()
++            runState = enabled ? .interrupted : .disabled
++        }
+     }
+ 
+     /// A voice call keeps the app running with its own audio session, which the silent audio's
+@@ -81,7 +113,10 @@ final class BackgroundKeeper {
+     func setCallActive(_ active: Bool) {
+         callActive = active
+         guard inBackground else { return }
+-        if active { audio.stop() } else if enabled { audio.start() }
++        if active {
++            audio.stop()
++            runState = .interrupted
++        } else if enabled { startAudio() }
+     }
+ 
+     func scenePhaseChanged(to phase: ScenePhase) {
+@@ -91,23 +126,40 @@ final class BackgroundKeeper {
+             inBackground = false
+             pollTask?.cancel()
+             audio.stop()
++            runState = enabled ? .foreground : .disabled
+             endGrace()
+         case .background:
+             leaving = false
+             guard !inBackground else { return }
+             inBackground = true
+             beginGrace()
+-            if enabled && !callActive { audio.start() }
++            if enabled && !callActive { startAudio() }
++            else { runState = enabled ? .interrupted : .disabled }
+             poll()
+         default:
+             // Still in the foreground: submit for what is running, and refresh for
+             // work the cached list missed (an automation, a session not on screen).
+             leaving = !inBackground
+-            if leaving { startContinued() }
++            if leaving {
++                // Start while the process is still foreground-active. Waiting for `.background`
++                // is too late on some iOS releases and leaves only the ~30 s grace period.
++                if enabled && !callActive { startAudio() }
++                startContinued()
++            }
+             Task { await refresh?() }
+         }
+     }
+ 
++    private func startAudio() {
++        guard enabled else { runState = .disabled; return }
++        runState = .starting
++        if let error = audio.start() {
++            runState = .failed(error.localizedDescription)
++        } else {
++            runState = .active
++        }
++    }
++
+     // MARK: Grace period
+ 
+     private func beginGrace() {
+@@ -210,10 +262,13 @@ final class BackgroundKeeper {
+ @MainActor
+ private final class SilentAudio {
+     private var engine: AVAudioEngine?
++    private var player: AVAudioPlayerNode?
+     private var observers: [NSObjectProtocol] = []
++    var onRestart: ((Result<Void, Error>) -> Void)?
+ 
+-    func start() {
+-        guard engine == nil else { return }
++    @discardableResult
++    func start() -> Error? {
++        guard engine == nil else { return nil }
+         do {
+             try AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+             try AVAudioSession.sharedInstance().setActive(true)
+@@ -229,9 +284,10 @@ private final class SilentAudio {
+             player.scheduleBuffer(buffer, at: nil, options: .loops)
+             player.play()
+             self.engine = engine
++            self.player = player
+         } catch {
+             print("[keepalive] silent audio failed: \(error)")
+-            return
++            return error
+         }
+         // A call or another app's non-mixable audio stops the engine; resume after it.
+         let center = NotificationCenter.default
+@@ -244,6 +300,7 @@ private final class SilentAudio {
+                 MainActor.assumeIsolated { self?.restart() }
+             },
+         ]
++        return nil
+     }
+ 
+     func stop() {
+@@ -252,12 +309,14 @@ private final class SilentAudio {
+         guard let engine else { return }
+         engine.stop()
+         self.engine = nil
++        player = nil
+         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+     }
+ 
+     private func restart() {
+         guard engine != nil else { return }
+         stop()
+-        start()
++        if let error = start() { onRestart?(.failure(error)) }
++        else { onRestart?(.success(())) }
+     }
+ }
+diff --git a/app/DshIOS/Core/WhatsNew.swift b/app/DshIOS/Core/WhatsNew.swift
+index cb3f334..a7bcdb3 100644
+--- a/app/DshIOS/Core/WhatsNew.swift
++++ b/app/DshIOS/Core/WhatsNew.swift
+@@ -47,13 +47,21 @@ enum WhatsNew {
+     /// Newest first. Until the app reaches an entry's version (and build, when it names one),
+     /// the entry is not shown. Entries of one version are shown together, newest first.
+     static let releases: [Release] = [
++        Release(version: "1.4.1", features: [
++            Feature(symbol: "arrow.triangle.2.circlepath",
++                    title: "后台运行可见状态",
++                    detail: "可以在设置里决定是否让大肥鱼离开前台后继续运行，并直接看到保活是否成功；回到 App 后会继续可恢复的任务。"),
++            Feature(symbol: "dynamic.island",
++                    title: "灵动岛可测试",
++                    detail: "Siri 语音任务会在前台创建实时活动，点灵动岛直接回到对应会话；设置里可以测试、查看错误并清理残留活动。"),
++            Feature(symbol: "hand.tap.fill",
++                    title: "等待 iCTRL 真正就绪",
++                    detail: "需要操作其他 App 时只启动一次 iCTRL，并等到服务真实响应后才继续；任务结束会清理大肥鱼启动的自动化会话。"),
++        ]),
+         Release(version: "1.4.0", features: [
+-            Feature(symbol: "rectangle.bottomhalf.inset.filled",
+-                    title: "Siri 半屏任务窗",
+-                    detail: "口述任务后在大肥鱼里显示半屏会话和实时运行步骤；关闭小窗不会停止任务，也可以在设置里关掉自动弹出。"),
+             Feature(symbol: "dynamic.island",
+                     title: "灵动岛任务进度",
+-                    detail: "语音任务立即显示运行状态和用时；关闭半屏窗后仍能从灵动岛和简洁锁屏卡查看进度。"),
++                    detail: "语音任务显示运行状态和用时；离开大肥鱼后仍能从灵动岛和简洁锁屏卡查看进度。"),
+             Feature(symbol: "hand.tap.fill",
+                     title: "自动启停 iCTRL",
+                     detail: "能用本机能力时不占用屏幕；必须操作其他 App 时自动启动 iCTRL，并在任务结束或回来等待你时请求停止。"),
+diff --git a/app/DshIOS/LiveActivityController.swift b/app/DshIOS/LiveActivityController.swift
+index 6c26e01..33459ad 100644
+--- a/app/DshIOS/LiveActivityController.swift
++++ b/app/DshIOS/LiveActivityController.swift
+@@ -44,6 +44,8 @@ final class LiveActivityController {
+     /// When the activity was last updated; a new step alone waits out `stepInterval` from then.
+     private var lastSent = Date.distantPast
+     private var pendingStep: Task<Void, Never>?
++    /// Last ActivityKit creation failure, surfaced in Settings instead of being console-only.
++    private(set) var lastError: String?
+     /// ActivityKit budgets updates: a turn of dozens of tool calls must not send one per call.
+     private static let stepInterval: TimeInterval = 1.5
+ 
+@@ -80,10 +82,89 @@ final class LiveActivityController {
+         }
+     }
+ 
+-    func startImmediately(for sessionId: String) {
++    /// Siri creates the session while the app is foreground-active. Create the activity at that
++    /// exact point; waiting for the engine's running projection can miss ActivityKit's permitted
++    /// foreground creation window when Siri immediately sends us to the background.
++    func startVoiceTask(sessionId: String, title: String) {
+         immediateSessions.insert(sessionId)
+-        guard wanted?.sessionId == sessionId, activity?.activityState != .active else { return }
+-        start()
++        let placeholder = State(
++            phase: .running,
++            sessionId: sessionId,
++            title: title,
++            others: 0,
++            detail: String(localized: "正在准备任务…"),
++            step: nil,
++            stepSymbol: nil,
++            approval: nil,
++            startedAt: .now,
++            endedAt: nil
++        )
++        runStartedAt = .now
++        apply(placeholder)
++        if activity?.activityState != .active { start() }
++    }
++
++    struct Diagnostics {
++        let enabled: Bool
++        let activeCount: Int
++        let lastError: String?
++    }
++
++    func diagnostics() -> Diagnostics {
++        Diagnostics(
++            enabled: ActivityAuthorizationInfo().areActivitiesEnabled,
++            activeCount: Activity<DshActivityAttributes>.activities.filter { $0.activityState == .active }.count,
++            lastError: lastError
++        )
++    }
++
++    /// A user-initiated visual check from Settings. It ends automatically with normal task flow,
++    /// or can be removed immediately from the same page.
++    func startDiagnosticActivity() -> Result<Void, Error> {
++        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
++            let error = NSError(domain: "DshLiveActivity", code: 1,
++                                userInfo: [NSLocalizedDescriptionKey: String(localized: "系统已关闭实时活动")])
++            lastError = error.localizedDescription
++            return .failure(error)
++        }
++        let state = State(
++            phase: .running,
++            sessionId: app?.currentSession ?? "live-activity-test",
++            title: String(localized: "灵动岛测试"),
++            others: 0,
++            detail: String(localized: "测试活动已启动"),
++            step: String(localized: "正在检查灵动岛"),
++            stepSymbol: "waveform.path.ecg",
++            approval: nil,
++            startedAt: .now,
++            endedAt: nil
++        )
++        do {
++            if let activity, activity.activityState == .active {
++                Task { await activity.update(ActivityContent(state: state, staleDate: nil)) }
++                last = state
++            } else {
++                activity = try Activity.request(attributes: DshActivityAttributes(), content: ActivityContent(state: state, staleDate: nil))
++                last = state
++            }
++            wanted = state
++            lastError = nil
++            return .success(())
++        } catch {
++            lastError = error.localizedDescription
++            return .failure(error)
++        }
++    }
++
++    func endAllActivities() {
++        activity = nil
++        finished = nil
++        last = nil
++        wanted = nil
++        immediateSessions.removeAll()
++        for item in Activity<DshActivityAttributes>.activities {
++            Task { await item.end(nil, dismissalPolicy: .immediate) }
++        }
+     }
+ 
+     /// Re-derive on every change of what the state reads (sessions, approvals, projections, and
+@@ -202,9 +283,11 @@ final class LiveActivityController {
+             activity = try Activity.request(attributes: DshActivityAttributes(), content: ActivityContent(state: state, staleDate: nil))
+             last = state
+             lastSent = .now
++            lastError = nil
+         } catch {
+             // Off screen a new activity cannot start; the next change on screen tries again.
+             NSLog("[live-activity] not started: %@", String(describing: error))
++            lastError = error.localizedDescription
+             activity = nil
+             last = nil
+         }
+diff --git a/app/DshIOS/Models/AppModel.swift b/app/DshIOS/Models/AppModel.swift
+index e09c06d..f0bc186 100644
+--- a/app/DshIOS/Models/AppModel.swift
++++ b/app/DshIOS/Models/AppModel.swift
+@@ -156,8 +156,6 @@ final class AppModel {
+     var pendingPrompts: [String: String] = [:]
+     /// New conversations created by Siri whose first answer should be read automatically.
+     @ObservationIgnored private var pendingVoiceTaskSessions: Set<String> = []
+-    /// The conversation presented in the in-app half-height task window.
+-    var compactTask: CompactTaskPresentation?
+     /// Files another app shared, waiting for a session's composer to attach them.
+     var pendingFiles: [String: SharedFiles] = [:]
+     /// Sessions whose composer takes the keyboard when it appears (`fishpocket://new`).
+@@ -376,10 +374,6 @@ final class AppModel {
+         pendingVoiceTaskSessions.insert(sessionId)
+     }
+ 
+-    func presentCompactTask(_ sessionId: String) {
+-        compactTask = CompactTaskPresentation(sessionId: sessionId)
+-    }
+-
+     /// Read exactly the first turn that belongs to a Siri voice task. The durable final answer is
+     /// preferred over streamed fragments so tool preambles and retried attempts are not repeated.
+     func attachVoiceTask(to session: SessionModel) {
+@@ -390,7 +384,6 @@ final class AppModel {
+             switch signal {
+             case .turnStarted:
+                 turnStarted = true
+-                LiveActivityController.shared.startImmediately(for: session.sessionId)
+             case .text:
+                 break
+             case .turnEnded(let failed):
+diff --git a/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift b/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
+index 491ee3d..0c96653 100644
+--- a/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
++++ b/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
+@@ -6,15 +6,25 @@ import UIKit
+ @MainActor
+ final class PhoneAutomationCoordinator {
+     static let shared = PhoneAutomationCoordinator()
++    static let ownedKey = "phoneControlOwnedByFishPocket"
+ 
+     private var sessions: Set<String> = []
+     private var leftApp = false
+     private var stopTask: Task<Void, Never>?
+ 
+-    private init() {}
++    private init() {
++        // If the app was terminated during one of its own automation turns, the turn/end event
++        // could not request cleanup. On the next launch, stop only that app-owned stale runner.
++        guard UserDefaults.standard.bool(forKey: Self.ownedKey) else { return }
++        Task { [weak self] in
++            try? await Task.sleep(for: .seconds(2))
++            self?.requestStop(force: true)
++        }
++    }
+ 
+     func markUsed(session: String) {
+         sessions.insert(session)
++        UserDefaults.standard.set(true, forKey: Self.ownedKey)
+         leftApp = UIApplication.shared.applicationState == .background
+         stopTask?.cancel()
+         stopTask = nil
+@@ -49,6 +59,7 @@ final class PhoneAutomationCoordinator {
+     private func requestStop(force: Bool) {
+         guard force || !sessions.isEmpty else { return }
+         sessions.removeAll()
++        UserDefaults.standard.set(false, forKey: Self.ownedKey)
+         leftApp = false
+         stopTask?.cancel()
+         stopTask = nil
+diff --git a/app/DshIOS/PhoneControl/PhoneRecorder.swift b/app/DshIOS/PhoneControl/PhoneRecorder.swift
+index 4e980db..614c1c3 100644
+--- a/app/DshIOS/PhoneControl/PhoneRecorder.swift
++++ b/app/DshIOS/PhoneControl/PhoneRecorder.swift
+@@ -66,9 +66,11 @@ final class PhoneRecorder {
+             guard let turn = event["data"]["turn"].int else { return }
+             let usesICTRL = event["data"]["message"]["content"].array.contains { part in
+                 guard part["type"].string == "tool-call" else { return false }
++                let name = part["name"].string ?? ""
+                 let args = part["arguments"].string
+                     ?? (try? JSONEncoder().encode(part["arguments"])).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+-                return args.contains("ictrl_rpc") || args.contains("ictrl://start")
++                return args.contains("ictrl_rpc")
++                    || (name == "phone_control_service" && args.contains("ensure_ready"))
+             }
+             if usesICTRL {
+                 PhoneAutomationCoordinator.shared.markUsed(session: session)
+diff --git a/app/DshIOS/Views/CompactTaskWindow.swift a/app/DshIOS/Views/CompactTaskWindow.swift
+deleted file mode 100644
+index 1100bd3..0000000
+--- a/app/DshIOS/Views/CompactTaskWindow.swift
++++ /dev/null
+@@ -1,139 +0,0 @@
+-import SwiftUI
+-
+-/// The one task shown in the in-app half-height window. Dismissing this presentation never
+-/// cancels the Session that owns the work.
+-struct CompactTaskPresentation: Identifiable, Equatable {
+-    static let voiceEnabledKey = "voiceTaskCompactWindow"
+-
+-    let sessionId: String
+-    let token: UUID
+-
+-    var id: UUID { token }
+-
+-    init(sessionId: String) {
+-        self.sessionId = sessionId
+-        token = UUID()
+-    }
+-
+-    static var voiceEnabled: Bool {
+-        UserDefaults.standard.object(forKey: voiceEnabledKey) as? Bool ?? true
+-    }
+-}
+-
+-/// A compact reader for a running conversation. Tool calls, streaming text and durable replies
+-/// reuse the same timeline rows as the full conversation.
+-struct CompactTaskWindow: View {
+-    let presentation: CompactTaskPresentation
+-    let openFullConversation: () -> Void
+-
+-    @Environment(AppModel.self) private var app
+-    @Environment(\.dismiss) private var dismiss
+-    @State private var model: SessionModel?
+-    @State private var detent: PresentationDetent = .medium
+-
+-    private var sessionId: String { presentation.sessionId }
+-
+-    var body: some View {
+-        NavigationStack {
+-            Group {
+-                if let model {
+-                    timeline(model)
+-                } else {
+-                    ConversationLoading().background(Palette.background)
+-                }
+-            }
+-            .background(Palette.background)
+-            .navigationTitle(app.title(of: sessionId))
+-            .navigationBarTitleDisplayMode(.inline)
+-            .toolbar {
+-                ToolbarItem(placement: .topBarLeading) {
+-                    Button(action: close) { Image(systemName: "xmark") }
+-                        .accessibilityLabel("关闭小窗")
+-                }
+-                ToolbarItemGroup(placement: .topBarTrailing) {
+-                    Button(action: openFull) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+-                        .accessibilityLabel("打开完整会话")
+-                    if let model, model.running {
+-                        Button(role: .destructive) { Task { await model.cancel() } } label: {
+-                            Image(systemName: "stop.fill")
+-                        }
+-                        .accessibilityLabel("停止任务")
+-                    }
+-                }
+-            }
+-        }
+-        .presentationDetents([.medium, .large], selection: $detent)
+-        .presentationDragIndicator(.visible)
+-        .presentationCornerRadius(32)
+-        .task {
+-            let session = app.localSessions.acquire(sessionId) {
+-                let session = SessionModel(sessionId: sessionId, app: app)
+-                session.subagentAddress = app.subagentAddress(for: sessionId)
+-                return session
+-            }
+-            app.attachVoiceTask(to: session)
+-            model = session
+-        }
+-        .onDisappear {
+-            guard model != nil else { return }
+-            app.localSessions.release(sessionId)
+-        }
+-    }
+-
+-    private func timeline(_ model: SessionModel) -> some View {
+-        ScrollViewReader { proxy in
+-            ScrollView {
+-                TimelineRows {
+-                    TimelineList(model: model)
+-                        .modifier(LinkOpening())
+-                    status(model)
+-                    Color.clear.frame(height: 1).id("compact-task-bottom")
+-                }
+-            }
+-            .scrollBounceBehavior(.always)
+-            .onChange(of: updateToken(model), initial: true) { _, _ in
+-                Task { @MainActor in
+-                    try? await Task.sleep(for: .milliseconds(60))
+-                    proxy.scrollTo("compact-task-bottom", anchor: .bottom)
+-                }
+-            }
+-        }
+-    }
+-
+-    @ViewBuilder
+-    private func status(_ model: SessionModel) -> some View {
+-        HStack(spacing: 8) {
+-            if model.running {
+-                ProgressView().controlSize(.small)
+-                Text("正在执行…")
+-            } else if app.isWaiting(sessionId) {
+-                Image(systemName: "person.crop.circle.badge.questionmark")
+-                Text("等待你的操作")
+-                Spacer(minLength: 0)
+-                Button("打开会话", action: openFull)
+-            } else {
+-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.running)
+-                Text("任务已完成")
+-            }
+-            Spacer(minLength: 0)
+-        }
+-        .font(.subheadline)
+-        .foregroundStyle(Palette.secondary)
+-        .padding(.vertical, 8)
+-    }
+-
+-    private func updateToken(_ model: SessionModel) -> String {
+-        "\(model.items.last?.id ?? "")-\(model.live.count)-\(model.running)-\(app.isWaiting(sessionId))"
+-    }
+-
+-    private func close() {
+-        app.compactTask = nil
+-        dismiss()
+-    }
+-
+-    private func openFull() {
+-        app.compactTask = nil
+-        dismiss()
+-        openFullConversation()
+-    }
+-}
+diff --git a/app/DshIOS/Views/ConversationView.swift b/app/DshIOS/Views/ConversationView.swift
+index 7778a44..cc56295 100644
+--- a/app/DshIOS/Views/ConversationView.swift
++++ b/app/DshIOS/Views/ConversationView.swift
+@@ -381,10 +381,6 @@ struct ConversationView: View {
+                     }
+                     // A Bot's chat keeps its bar to the title and its menu: the workbench is in the menu.
+                     if bot == nil {
+-                        Button { app.presentCompactTask(sessionId) } label: {
+-                            Image(systemName: "rectangle.bottomhalf.inset.filled")
+-                        }
+-                        .accessibilityLabel("半屏显示")
+                         Button(action: toggleWorkbench) { Image(systemName: "apple.terminal") }
+                             .accessibilityLabel("工作台")
+                     }
+@@ -1102,7 +1098,7 @@ private struct TimelineFollow: View {
+ 
+ /// The timeline. Its own view so that projection and session-list updates, which
+ /// redraw `ConversationView`, do not re-diff every row.
+-struct TimelineList: View {
++private struct TimelineList: View {
+     let model: SessionModel
+     @Environment(\.botTimeline) private var bot
+     @Environment(\.botComposer) private var botChat
+diff --git a/app/DshIOS/Views/MainView.swift b/app/DshIOS/Views/MainView.swift
+index 6ab2289..f72feba 100644
+--- a/app/DshIOS/Views/MainView.swift
++++ b/app/DshIOS/Views/MainView.swift
+@@ -554,10 +554,6 @@ struct MainView: View {
+     var body: some View {
+         shell
+         .sheet(item: $sheet) { page(of: $0).sheetNotices() }
+-        .sheet(item: Binding(get: { app.compactTask }, set: { app.compactTask = $0 })) { compact in
+-            CompactTaskWindow(presentation: compact) { open(session: compact.sessionId) }
+-                .sheetNotices()
+-        }
+         .sheet(item: $onboarding, onDismiss: onboardingDismissed) { step in
+             switch step {
+             case .signIn(let ref, let autoStart):
+@@ -1313,7 +1309,13 @@ struct MainView: View {
+                 let id = try await app.createSession(in: workspace, agentPreset: agentPreset)
+                 if let draft { app.pendingDrafts[id] = draft }
+                 if let files { app.pendingFiles[id] = files }
+-                if voiceTask { app.prepareVoiceTask(in: id) }
++                if voiceTask {
++                    app.prepareVoiceTask(in: id)
++                    // ActivityKit only permits creating a Live Activity while the app is in the
++                    // foreground. Create it as soon as Siri's new session has an id; later session
++                    // observation replaces this placeholder with the real step and result.
++                    LiveActivityController.shared.startVoiceTask(sessionId: id, title: String(localized: "语音任务"))
++                }
+                 if let prompt { app.pendingPrompts[id] = prompt }
+                 if focus { app.pendingFocus.insert(id) }
+                 // iOS 17 drops a push made in the update that brings the new blank conversation into
+@@ -1323,11 +1325,6 @@ struct MainView: View {
+                 selection = id
+                 // The engine may hand back the blank conversation already selected: shown all the same.
+                 if usesTabs { showInTabs(id) }
+-                if voiceTask, CompactTaskPresentation.voiceEnabled {
+-                    // The full conversation underneath owns the composer that submits `pendingPrompt`;
+-                    // the sheet is a compact reader of the same Session.
+-                    app.presentCompactTask(id)
+-                }
+             }
+             catch {
+                 if let files { try? FileManager.default.removeItem(at: files.folder) }
+diff --git a/app/DshIOS/Views/PhoneControlView.swift b/app/DshIOS/Views/PhoneControlView.swift
+index 5b01816..3f23d1a 100644
+--- a/app/DshIOS/Views/PhoneControlView.swift
++++ b/app/DshIOS/Views/PhoneControlView.swift
+@@ -26,9 +26,12 @@ struct PhoneControlView: View {
+                 }
+                 switch service.state {
+                 case .running:
+-                    Button("停止服务", role: .destructive) { service.stop() }
++                    Button("停止服务", role: .destructive) { Task { await service.stop() } }
+                 case .stopped:
+-                    Button("启动服务") { service.start() }
++                    Button("启动服务") { Task { await service.ensureReady() } }
++                    Button("清理自动化提示", role: .destructive) { Task { await service.stop() } }
++                case .starting, .stopping:
++                    ProgressView()
+                 case .notInstalled, .checking:
+                     EmptyView()
+                 }
+@@ -38,6 +41,10 @@ struct PhoneControlView: View {
+                     Text("智能体现在可以替你点按、输入、读取其他 App 的屏幕。它操作时屏幕会被占用，顶部会显示 iOS 的「Automation Running」提示；同时按住两个音量键也能停止。点「停止服务」后 iCTRL 会发一条通知，长按它并点「停止」才会真的停下。")
+                 case .stopped:
+                     Text("启动后智能体才能操作其他 App。如果点了没反应、或 iCTRL 打不开，多半是签名过期了：免费 Apple ID 签的 App 每 7 天要在 SideStore 里刷新一次。")
++                case .starting:
++                    Text("已打开 iCTRL，正在等待服务真实响应；只有 /whoami 就绪后，大肥鱼才会继续操作。")
++                case .stopping:
++                    Text("已请求停止 iCTRL。若系统提示仍在，请长按 iCTRL 的停止通知并确认。")
+                 case .notInstalled:
+                     Text("这个功能要先在手机上装好 iCTRL（第三方开源 App，需要开发者模式），本 App 不会替你安装。")
+                 case .checking:
+@@ -111,21 +118,23 @@ struct PhoneControlView: View {
+ @MainActor @Observable
+ final class PhoneControlService {
+     enum State: Equatable {
+-        case checking, notInstalled, stopped, running
++        case checking, notInstalled, stopped, starting, running, stopping
+ 
+         var title: String {
+             switch self {
+             case .checking: String(localized: "检查中…")
+             case .notInstalled: String(localized: "未安装")
+             case .stopped: String(localized: "未运行")
++            case .starting: String(localized: "正在启动…")
+             case .running: String(localized: "运行中")
++            case .stopping: String(localized: "正在停止…")
+             }
+         }
+ 
+         var tint: Color {
+             switch self {
+             case .running: .green
+-            case .stopped: .orange
++            case .stopped, .starting, .stopping: .orange
+             case .notInstalled, .checking: .gray
+             }
+         }
+@@ -146,20 +155,27 @@ final class PhoneControlService {
+     }
+ 
+     /// Opens the runner the same way iCTRL's own 启动服务 does; it hands control back through the callback.
+-    func start() {
++    func ensureReady() async {
++        if await Self.isRunning() { state = .running; return }
++        state = .starting
+         open("ictrl://start?callback=\(DshLink.scheme)://")
+-        Task {
+-            // The runner needs a few seconds; we are usually back by then.
+-            for _ in 0..<10 {
+-                try? await Task.sleep(for: .seconds(1))
+-                if await Self.isRunning() { state = .running; return }
+-            }
++        // Match the agent tool's real state machine: one start, then a bounded readiness wait.
++        for _ in 0..<40 {
++            try? await Task.sleep(for: .milliseconds(750))
++            if await Self.isRunning() { state = .running; return }
+         }
++        state = .stopped
+     }
+ 
+     /// Any app may ask; iCTRL then asks the user to confirm with a notification.
+-    func stop() {
++    func stop() async {
++        state = .stopping
+         open("ictrl://stop?callback=\(DshLink.scheme)://")
++        for _ in 0..<12 {
++            try? await Task.sleep(for: .milliseconds(750))
++            if !(await Self.isRunning()) { state = .stopped; return }
++        }
++        state = await Self.isRunning() ? .running : .stopped
+     }
+ 
+     private func open(_ link: String) {
+diff --git a/app/DshIOS/Views/SettingsView.swift b/app/DshIOS/Views/SettingsView.swift
+index 6760838..0f75015 100644
+--- a/app/DshIOS/Views/SettingsView.swift
++++ b/app/DshIOS/Views/SettingsView.swift
+@@ -58,11 +58,10 @@ private struct SettingsList: View {
+     @State private var catalogDefaultPermission = ""
+     @State private var confirmingFullAccess = false
+     @AppStorage(BackgroundKeeper.enabledKey) private var keepAlive = true
++    @State private var backgroundKeeper = BackgroundKeeper.shared
+     @State private var confirmingKeepAliveOff = false
+     @State private var languageChoice = AppLanguage.chosen ?? "system"
+     @State private var languageChanged = false
+-    @AppStorage(BackgroundKeeper.continuedKey) private var continuedProcessing = false
+-    @AppStorage(CompactTaskPresentation.voiceEnabledKey) private var voiceTaskCompactWindow = true
+     @AppStorage(WidgetSnapshotWriter.showTitlesKey) private var widgetTitles = true
+     /// Pushed from the 探索 tab rather than the root of the sheet (`SettingsView.pushed`).
+     let pushed: Bool
+@@ -119,9 +118,6 @@ private struct SettingsList: View {
+                 NavigationLink { SiriReminderSettingsPage() } label: {
+                     row("Siri 提醒", "checklist")
+                 }
+-                Toggle(isOn: $voiceTaskCompactWindow) {
+-                    Label("语音任务半屏窗", systemImage: "rectangle.bottomhalf.inset.filled")
+-                }
+                 NavigationLink { ReadAloudSettingsPage() } label: {
+                     row("朗读", "speaker.wave.2", readingSummary)
+                 }
+@@ -155,11 +151,11 @@ private struct SettingsList: View {
+                 Toggle(isOn: Binding(get: { keepAlive }, set: { on in
+                     if on { keepAlive = true } else { confirmingKeepAliveOff = true }
+                 })) {
+-                    Label("静音音频", systemImage: "speaker.slash")
++                    Label("后台运行大肥鱼", systemImage: "arrow.triangle.2.circlepath")
+                 }
+-                // The system's continued-processing task exists from iOS 26 only.
+-                if #available(iOS 26.0, *) {
+-                    Toggle(isOn: $continuedProcessing) { Label("任务续跑", systemImage: "hourglass") }
++                LabeledContent("当前状态", value: backgroundKeeper.statusSummary)
++                NavigationLink { LiveActivityDiagnosticsPage() } label: {
++                    Label("灵动岛与锁屏", systemImage: "waveform.path.ecg")
+                 }
+             } header: {
+                 Text("后台运行")
+@@ -167,8 +163,7 @@ private struct SettingsList: View {
+                 Text(backgroundFooter)
+             }
+             .onChange(of: keepAlive) { BackgroundKeeper.shared.settingsChanged() }
+-            .onChange(of: continuedProcessing) { BackgroundKeeper.shared.settingsChanged() }
+-            .alert("关闭静音音频？", isPresented: $confirmingKeepAliveOff) {
++            .alert("关闭后台运行？", isPresented: $confirmingKeepAliveOff) {
+                 Button("取消", role: .cancel) {}
+                 Button("关闭", role: .destructive) { keepAlive = false }
+             } message: {
+@@ -294,7 +289,7 @@ private struct SettingsList: View {
+     /// 任务续跑 is on and available (BackgroundKeeper's continued task needs iOS 26).
+     private var continuesTurns: Bool {
+         guard #available(iOS 26.0, *) else { return false }
+-        return continuedProcessing
++        return keepAlive
+     }
+ 
+     /// What happens to in-flight turns without silent audio.
+@@ -307,8 +302,8 @@ private struct SettingsList: View {
+     private var backgroundFooter: String {
+         guard keepAlive else { return String(localized: "离开 App 后，\(turnsOffScreen)，之后引擎可能被系统暂停。") }
+         return continuesTurns
+-            ? String(localized: "离开 App 后播放无声音频，任务、自动化和开发服务器都不停，会多耗一些电。音频被来电等打断时，进行中的任务仍会继续跑完。")
+-            : String(localized: "离开 App 后播放无声音频，任务、自动化和开发服务器都不停。会多耗一些电。")
++            ? String(localized: "离开 App 后保持引擎运行，任务、自动化和开发服务器都不停，会多耗一些电。音频被来电等打断时，系统长任务仍可继续。")
++            : String(localized: "离开 App 后用无声音频保持引擎运行，任务、自动化和开发服务器会继续；iOS 仍可能在内存紧张时暂停或终止 App。")
+     }
+ 
+     private func load() async {
+@@ -347,6 +342,59 @@ private struct SettingsList: View {
+     }
+ }
+ 
++private struct LiveActivityDiagnosticsPage: View {
++    @State private var enabled = false
++    @State private var activeCount = 0
++    @State private var lastError: String?
++    @State private var result: String?
++
++    var body: some View {
++        List {
++            Section {
++                LabeledContent("实时活动", value: enabled ? String(localized: "已开启") : String(localized: "已关闭"))
++                LabeledContent("活动数量", value: "\(activeCount)")
++                if let lastError, !lastError.isEmpty {
++                    LabeledContent("最近错误") { Text(lastError).foregroundStyle(.red) }
++                }
++            } footer: {
++                Text("灵动岛由实时活动提供；关闭 App 界面不会结束任务，点灵动岛会回到对应会话。强制结束 App 后，iOS 可能暂时保留最后一张锁屏卡片。")
++            }
++
++            Section {
++                Button("测试灵动岛") {
++                    switch LiveActivityController.shared.startDiagnosticActivity() {
++                    case .success: result = String(localized: "测试活动已启动")
++                    case .failure(let error): result = error.localizedDescription
++                    }
++                    refresh()
++                }
++                Button("结束全部实时活动", role: .destructive) {
++                    LiveActivityController.shared.endAllActivities()
++                    result = String(localized: "已请求结束全部活动")
++                    Task {
++                        try? await Task.sleep(for: .milliseconds(300))
++                        refresh()
++                    }
++                }
++                if let result { Text(result).font(.footnote).foregroundStyle(.secondary) }
++            } footer: {
++                Text("如果测试失败，请到“设置 → 大肥鱼 → 实时活动”开启权限。iPhone 14 Pro 及后续支持机型会显示灵动岛，其他机型显示锁屏实时活动。")
++            }
++        }
++        .listStyle(.insetGrouped)
++        .navigationTitle("灵动岛与锁屏")
++        .navigationBarTitleDisplayMode(.inline)
++        .onAppear(perform: refresh)
++    }
++
++    private func refresh() {
++        let diagnostics = LiveActivityController.shared.diagnostics()
++        enabled = diagnostics.enabled
++        activeCount = diagnostics.activeCount
++        lastError = diagnostics.lastError
++    }
++}
++
+ /// 设置 → 高级: the pages for people who look under the hood.
+ private struct AdvancedSettingsPage: View {
+     @Environment(AppModel.self) private var app
+diff --git a/app/Shared/Localizable.xcstrings b/app/Shared/Localizable.xcstrings
+index 3e2880f..e7be1e8 100644
+--- a/app/Shared/Localizable.xcstrings
++++ b/app/Shared/Localizable.xcstrings
+@@ -1,69 +1,111 @@
+ {
+   "sourceLanguage" : "zh-Hans",
+   "strings" : {
+-    "关闭小窗" : {
+-      "localizations" : {
+-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Close Window" } },
+-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Cerrar ventana" } },
+-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "小窓を閉じる" } },
+-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "작은 창 닫기" } },
+-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "關閉小窗" } }
+-      }
+-    },
+-    "打开完整会话" : {
+-      "localizations" : {
+-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Open Full Conversation" } },
+-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Abrir conversación completa" } },
+-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "会話全体を開く" } },
+-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "전체 대화 열기" } },
+-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "開啟完整對話" } }
+-      }
+-    },
+-    "停止任务" : {
+-      "localizations" : {
+-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stop Task" } },
+-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Detener tarea" } },
+-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを停止" } },
+-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "작업 중지" } },
+-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "停止任務" } }
+-      }
+-    },
+-    "正在执行…" : {
+-      "localizations" : {
+-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Running…" } },
+-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Ejecutando…" } },
+-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "実行中…" } },
+-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "실행 중…" } },
+-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在執行…" } }
+-      }
+-    },
+-    "任务已完成" : {
+-      "localizations" : {
+-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Task Complete" } },
+-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Tarea completada" } },
+-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスク完了" } },
+-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "작업 완료" } },
+-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "任務已完成" } }
+-      }
+-    },
+-    "半屏显示" : {
+-      "localizations" : {
+-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Show Half-Screen" } },
+-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Mostrar a media pantalla" } },
+-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "半画面で表示" } },
+-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "반 화면으로 표시" } },
+-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "半螢幕顯示" } }
+-      }
+-    },
+-    "语音任务半屏窗" : {
+-      "localizations" : {
+-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Voice Task Half-Screen Window" } },
+-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Ventana de media pantalla para tareas de voz" } },
+-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "音声タスクの半画面ウインドウ" } },
+-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "음성 작업 반 화면 창" } },
+-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "語音任務半螢幕窗" } }
+-      }
+-    },
++    "后台运行可见状态" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Visible Background Status" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Estado visible en segundo plano" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "バックグラウンド状態を表示" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "백그라운드 상태 표시" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "可見的背景執行狀態" } }
++    } },
++    "可以在设置里决定是否让大肥鱼离开前台后继续运行，并直接看到保活是否成功；回到 App 后会继续可恢复的任务。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Choose whether Da Fei Yu keeps running after leaving the foreground and see whether keep-alive succeeded; recoverable tasks resume when you return." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Elige si Da Fei Yu sigue al salir del primer plano y comprueba si se mantiene activo; las tareas recuperables se reanudan al volver." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "大肥魚をバックグラウンドで動かすか選び、保活の成否を確認できます。戻ると復元可能なタスクを再開します。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "대비어의 백그라운드 실행 여부와 유지 성공 상태를 확인하고, 돌아오면 복구 가능한 작업을 재개합니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "可在設定中決定是否讓大肥魚離開前景後繼續執行，並直接查看保活是否成功；回到 App 後會繼續可恢復的任務。" } }
++    } },
++    "灵动岛可测试" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Testable Dynamic Island" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island comprobable" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island をテスト" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island 테스트" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "可測試動態島" } }
++    } },
++    "Siri 语音任务会在前台创建实时活动，点灵动岛直接回到对应会话；设置里可以测试、查看错误并清理残留活动。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Siri voice tasks create a Live Activity in the foreground. Tap Dynamic Island to return to the exact conversation; Settings can test it, show errors, and clear stale activities." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Las tareas de Siri crean una actividad en primer plano. Toca Dynamic Island para volver a la conversación; Ajustes permite probarla, ver errores y limpiar actividades." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "Siri 音声タスクは前景でライブアクティビティを作成します。Dynamic Island から該当会話に戻れ、設定でテスト、エラー確認、残留の削除ができます。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "Siri 음성 작업은 포그라운드에서 실시간 현황을 만듭니다. Dynamic Island를 탭해 해당 대화로 돌아가며 설정에서 테스트, 오류 확인 및 정리가 가능합니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "Siri 語音任務會在前景建立即時動態，點動態島直接回到對應會話；設定中可以測試、查看錯誤並清理殘留活動。" } }
++    } },
++    "等待 iCTRL 真正就绪" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Wait for iCTRL Readiness" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Espera a que iCTRL esté listo" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "iCTRL の準備完了を待機" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "iCTRL 실제 준비 대기" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "等待 iCTRL 真正就緒" } }
++    } },
++    "需要操作其他 App 时只启动一次 iCTRL，并等到服务真实响应后才继续；任务结束会清理大肥鱼启动的自动化会话。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "When another app must be operated, iCTRL starts once and work waits for a real service response. Automation sessions started by Da Fei Yu are cleaned up when the task ends." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Cuando debe operar otra app, iCTRL se inicia una vez y espera una respuesta real. Al terminar se limpian las sesiones iniciadas por Da Fei Yu." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "他の App の操作が必要なとき iCTRL を一度だけ起動し、実際の応答を待って続行します。大肥魚が始めた自動化は終了時に片付けます。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "다른 앱 조작이 필요하면 iCTRL을 한 번만 시작하고 실제 서비스 응답을 기다립니다. 대비어가 시작한 자동화 세션은 작업 종료 시 정리됩니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "需要操作其他 App 時只啟動一次 iCTRL，並等到服務真實回應後才繼續；任務結束會清理大肥魚啟動的自動化會話。" } }
++    } },
++    "语音任务显示运行状态和用时；离开大肥鱼后仍能从灵动岛和简洁锁屏卡查看进度。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Voice tasks show status and elapsed time; after leaving Da Fei Yu, progress remains visible in Dynamic Island and a compact lock-screen card." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Las tareas de voz muestran estado y tiempo; al salir, el progreso sigue en Dynamic Island y en una tarjeta compacta de bloqueo." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "音声タスクの状態と経過時間を表示し、大肥魚を離れた後も Dynamic Island と簡潔なロック画面カードで進捗を確認できます。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "음성 작업의 상태와 시간을 표시하며 대비어를 나간 뒤에도 Dynamic Island와 간단한 잠금 화면 카드에서 진행 상황을 볼 수 있습니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "語音任務顯示執行狀態和用時；離開大肥魚後仍能從動態島和簡潔鎖定畫面卡片查看進度。" } }
++    } },
++    "离开 App 后保持引擎运行，任务、自动化和开发服务器都不停，会多耗一些电。音频被来电等打断时，系统长任务仍可继续。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Keeps the engine, tasks, automations, and dev servers running after you leave the app, using more battery. On supported systems, long tasks can continue if audio is interrupted." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Mantiene el motor, las tareas, automatizaciones y servidores en ejecución al salir, con mayor consumo. En sistemas compatibles, las tareas largas continúan si se interrumpe el audio." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "App を離れてもエンジン、タスク、自動化、開発サーバーを維持します。電池を多く使います。対応システムでは音声が中断されても長時間タスクを続行できます。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "앱을 나가도 엔진, 작업, 자동화 및 개발 서버를 유지하며 배터리를 더 사용합니다. 지원 시스템에서는 오디오가 중단되어도 장기 작업을 계속할 수 있습니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "離開 App 後保持引擎、任務、自動化和開發伺服器執行，會多耗一些電。音訊被來電等中斷時，系統長任務仍可繼續。" } }
++    } },
++    "离开 App 后用无声音频保持引擎运行，任务、自动化和开发服务器会继续；iOS 仍可能在内存紧张时暂停或终止 App。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Uses silent audio to keep the engine, tasks, automations, and dev servers running after you leave. iOS may still suspend or terminate the app under memory pressure." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Usa audio silencioso para mantener el motor, tareas, automatizaciones y servidores al salir. iOS aún puede suspender o cerrar la app si falta memoria." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "無音音声で、App を離れてもエンジン、タスク、自動化、開発サーバーを維持します。メモリ不足時は iOS が一時停止または終了する場合があります。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "무음 오디오로 앱을 나간 뒤에도 엔진, 작업, 자동화 및 개발 서버를 유지합니다. 메모리가 부족하면 iOS가 앱을 일시 중지하거나 종료할 수 있습니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "離開 App 後用無聲音訊保持引擎執行，任務、自動化和開發伺服器會繼續；iOS 仍可能在記憶體不足時暫停或終止 App。" } }
++    } },
++    "灵动岛由实时活动提供；关闭 App 界面不会结束任务，点灵动岛会回到对应会话。强制结束 App 后，iOS 可能暂时保留最后一张锁屏卡片。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island uses Live Activities. Leaving the app does not end the task; tap the island to return to its conversation. After force-quitting, iOS may briefly keep the last lock-screen card." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island usa actividades en directo. Salir de la app no termina la tarea; toca la isla para volver a la conversación. Tras forzar el cierre, iOS puede conservar brevemente la última tarjeta." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island はライブアクティビティで表示します。App を離れてもタスクは終了せず、島をタップすると会話に戻ります。強制終了後も最後のロック画面カードが一時的に残る場合があります。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island는 실시간 현황으로 제공됩니다. 앱을 나가도 작업은 끝나지 않으며 섬을 탭하면 해당 대화로 돌아갑니다. 강제 종료 후 마지막 잠금 화면 카드가 잠시 남을 수 있습니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "動態島由即時動態提供；離開 App 不會結束任務，點動態島會回到對應會話。強制結束 App 後，iOS 可能暫時保留最後一張鎖定畫面卡片。" } }
++    } },
++    "如果测试失败，请到“设置 → 大肥鱼 → 实时活动”开启权限。iPhone 14 Pro 及后续支持机型会显示灵动岛，其他机型显示锁屏实时活动。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "If the test fails, enable Live Activities in Settings → Da Fei Yu. iPhone 14 Pro and later supported models show Dynamic Island; other models show the lock-screen activity." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Si falla, activa Actividades en directo en Ajustes → Da Fei Yu. Los modelos compatibles desde iPhone 14 Pro muestran Dynamic Island; los demás, la actividad en la pantalla bloqueada." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "失敗する場合は「設定 → 大肥魚 → ライブアクティビティ」を有効にしてください。iPhone 14 Pro 以降の対応機種は Dynamic Island、その他はロック画面に表示されます。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "테스트가 실패하면 설정 → 대비어 → 실시간 현황을 켜세요. iPhone 14 Pro 이후 지원 모델은 Dynamic Island에, 다른 모델은 잠금 화면에 표시됩니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "如果測試失敗，請到「設定 → 大肥魚 → 即時動態」開啟權限。iPhone 14 Pro 及後續支援機型會顯示動態島，其他機型顯示鎖定畫面即時動態。" } }
++    } },
++    "已打开 iCTRL，正在等待服务真实响应；只有 /whoami 就绪后，大肥鱼才会继续操作。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "iCTRL opened. Waiting for the real service response; Da Fei Yu continues only after /whoami is ready." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "iCTRL se abrió. Esperando la respuesta real; Da Fei Yu solo continúa cuando /whoami esté listo." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "iCTRL を開き、実際のサービス応答を待っています。/whoami の準備完了後にのみ続行します。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "iCTRL을 열고 실제 서비스 응답을 기다립니다. /whoami가 준비된 뒤에만 대비어가 계속합니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "已開啟 iCTRL，正在等待服務真實回應；只有 /whoami 就緒後，大肥魚才會繼續操作。" } }
++    } },
++    "已请求停止 iCTRL。若系统提示仍在，请长按 iCTRL 的停止通知并确认。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Asked iCTRL to stop. If the system banner remains, long-press iCTRL’s stop notification and confirm." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Se solicitó detener iCTRL. Si el aviso sigue, mantén pulsada la notificación de parada y confirma." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "iCTRL に停止を要求しました。システム表示が残る場合は、停止通知を長押しして確認してください。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "iCTRL 중지를 요청했습니다. 시스템 배너가 남으면 중지 알림을 길게 눌러 확인하세요." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "已要求停止 iCTRL。若系統提示仍在，請長按 iCTRL 的停止通知並確認。" } }
++    } },
++    "语音任务" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Voice Task" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Tarea de voz" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "音声タスク" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "음성 작업" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "語音任務" } }
++    } },
++    "正在准备任务…" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Preparing task…" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Preparando la tarea…" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを準備中…" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "작업 준비 중…" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在準備任務…" } }
++    } },
++    "系统已关闭实时活动" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Live Activities are disabled in Settings" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Las actividades en directo están desactivadas" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "ライブアクティビティが無効です" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "실시간 현황이 꺼져 있습니다" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "系統已關閉即時動態" } }
++    } },
++    "灵动岛测试" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island Test" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Prueba de Dynamic Island" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island テスト" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island 테스트" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "動態島測試" } }
++    } },
++    "测试活动已启动" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Test activity started" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Actividad de prueba iniciada" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "テストを開始しました" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "테스트 활동을 시작했습니다" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "測試活動已啟動" } }
++    } },
++    "正在检查灵动岛" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Checking Dynamic Island" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Comprobando Dynamic Island" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island を確認中" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island 확인 중" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在檢查動態島" } }
++    } },
++    "后台运行大肥鱼" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Run Da Fei Yu in Background" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Ejecutar Da Fei Yu en segundo plano" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "大肥魚をバックグラウンドで実行" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "대비어 백그라운드 실행" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "在背景執行大肥魚" } }
++    } },
++    "当前状态" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Current Status" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Estado actual" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "現在の状態" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "현재 상태" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "目前狀態" } }
++    } },
++    "关闭后台运行？" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Turn Off Background Running?" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "¿Desactivar la ejecución en segundo plano?" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "バックグラウンド実行をオフにしますか？" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "백그라운드 실행을 끌까요?" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "關閉背景執行？" } }
++    } },
++    "前台运行" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Running in Foreground" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "En primer plano" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "フォアグラウンドで実行中" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "포그라운드 실행 중" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "前景執行" } }
++    } },
++    "正在启动…" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Starting…" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Iniciando…" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "起動中…" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "시작 중…" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在啟動…" } }
++    } },
++    "后台保活中" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Active in Background" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Activo en segundo plano" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "バックグラウンドで動作中" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "백그라운드 유지 중" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "背景保活中" } }
++    } },
++    "音频被打断，正在恢复…" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Audio interrupted; recovering…" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Audio interrumpido; recuperando…" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "音声が中断されました。復旧中…" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "오디오 중단됨, 복구 중…" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "音訊被中斷，正在恢復…" } }
++    } },
++    "灵动岛与锁屏" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island & Lock Screen" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island y pantalla bloqueada" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island とロック画面" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island 및 잠금 화면" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "動態島與鎖定畫面" } }
++    } },
++    "实时活动" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Live Activities" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Actividades en directo" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "ライブアクティビティ" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "실시간 현황" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "即時動態" } }
++    } },
++    "活动数量" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Active Count" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Cantidad activa" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "アクティビティ数" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "활동 수" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "活動數量" } }
++    } },
++    "最近错误" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Latest Error" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Último error" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "最新のエラー" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "최근 오류" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "最近錯誤" } }
++    } },
++    "测试灵动岛" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Test Dynamic Island" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Probar Dynamic Island" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island をテスト" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island 테스트" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "測試動態島" } }
++    } },
++    "结束全部实时活动" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "End All Live Activities" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Finalizar todas las actividades" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "すべてのライブアクティビティを終了" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "모든 실시간 현황 종료" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "結束全部即時動態" } }
++    } },
++    "已请求结束全部活动" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Requested ending all activities" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Se solicitó finalizar todas las actividades" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "すべての終了を要求しました" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "모든 활동 종료를 요청했습니다" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "已要求結束全部活動" } }
++    } },
++    "清理自动化提示" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Clear Automation Banner" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Quitar aviso de automatización" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "自動化バナーを消す" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "자동화 배너 정리" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "清理自動化提示" } }
++    } },
++    "正在停止…" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Stopping…" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Deteniendo…" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "停止中…" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "중지 중…" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在停止…" } }
++    } },
+     "执行语音任务" : {
+       "localizations" : {
+         "en" : { "stringUnit" : { "state" : "translated", "value" : "Run Voice Task" } },
+diff --git a/app/project.yml b/app/project.yml
+index 5ad6700..0174604 100644
+--- a/app/project.yml
++++ b/app/project.yml
+@@ -26,8 +26,8 @@ settings:
+     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
+     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
+     # App Store and GitHub releases do bump it, or the update check never sees them.
+-    MARKETING_VERSION: "1.4.0"
+-    CURRENT_PROJECT_VERSION: "16"
++    MARKETING_VERSION: "1.4.1"
++    CURRENT_PROJECT_VERSION: "17"
+     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
+     SWIFT_EMIT_LOC_STRINGS: YES
+     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+diff --git a/engine/plugins/ios-native/tools.mjs b/engine/plugins/ios-native/tools.mjs
+index a04ac71..b010f0d 100644
+--- a/engine/plugins/ios-native/tools.mjs
++++ b/engine/plugins/ios-native/tools.mjs
+@@ -423,8 +423,7 @@ const openUrl = defineTool({
+   description:
+     'Hand a URL to the app that owns it on this phone: a map, a draft email or text, the dialler '
+     + 'with a number filled in, the App Store, or a web page in the browser. Use it when the user '
+-    + 'asked you to take them somewhere, or to start/stop the locally installed iCTRL service when '
+-    + 'phone control needs it; to merely offer a link, write a Markdown link in your '
++    + 'asked you to take them somewhere; to merely offer a link, write a Markdown link in your '
+     + 'reply instead, which works for any scheme and leaves the choice to them. Only a short list '
+     + 'of schemes is allowed, each one landing somewhere the user still has to act.',
+   parameters: {
+@@ -439,6 +438,79 @@ const openUrl = defineTool({
+   execute: async (args) => invoke('open', 'url', { url: args.url }),
+ });
+ 
++const ICTRL_STATUS_URL = 'http://127.0.0.1:8200/whoami';
++
++async function ictrlStatus() {
++  try {
++    const response = await fetch(ICTRL_STATUS_URL, {
++      cache: 'no-store',
++      signal: AbortSignal.timeout(1800),
++    });
++    if (!response.ok) return { state: 'stopped', httpStatus: response.status };
++    const body = await response.text();
++    let service = body;
++    try { service = JSON.parse(body); } catch {}
++    return { state: 'ready', service };
++  } catch (error) {
++    return { state: 'stopped', reason: error?.message ?? String(error) };
++  }
++}
++
++async function waitForICTRL(wantReady, timeoutMs) {
++  const deadline = Date.now() + timeoutMs;
++  let status = await ictrlStatus();
++  while ((status.state === 'ready') !== wantReady && Date.now() < deadline) {
++    await new Promise((resolve) => setTimeout(resolve, 750));
++    status = await ictrlStatus();
++  }
++  return status;
++}
++
++/// The whole start/check/wait transition is one tool call. The model cannot continue and claim
++/// failure while iCTRL is still launching: this promise settles only after /whoami is actually
++/// ready or the bounded timeout expires.
++const phoneControl = defineTool({
++  name: 'phone_control_service',
++  description:
++    'Check, start or stop the separately installed iCTRL phone-control service. Always call '
++    + '`ensure_ready` immediately before using iCTRL. It starts the runner at most once and waits '
++    + 'for its real localhost /whoami response, so do not use open_url, curl loops or fixed sleeps '
++    + 'to start it. A timeout means the service is not ready and no screen actions may be attempted.',
++  parameters: {
++    action: {
++      type: 'string',
++      enum: ['status', 'ensure_ready', 'stop'],
++      description: 'read its real state, make it ready and wait, or request that it stop',
++      required: true,
++    },
++  },
++  output: {
++    schema: { type: 'json' },
++    render: (_args, value) => {
++      if (value.state === 'ready') return text(`iCTRL is ready${value.started ? ' (started for this task)' : ''}.`);
++      if (value.state === 'stopped') return text('iCTRL is stopped.');
++      if (value.state === 'stopping') return text('iCTRL received the stop request; iOS may still require the user to confirm its notification.');
++      return text(`iCTRL did not become ready within ${value.waitedSeconds ?? 30} seconds. Do not operate the screen.`);
++    },
++  },
++  execute: async (args) => {
++    const before = await ictrlStatus();
++    if (args.action === 'status' || (args.action === 'ensure_ready' && before.state === 'ready')) return before;
++    const callback = `${process.env.FISH_POCKET_URL_SCHEME || 'fishpocket'}://`;
++    if (args.action === 'stop') {
++      if (before.state !== 'ready') return { state: 'stopped' };
++      await invoke('phoneControl', 'service', { action: 'stop', callback });
++      const after = await waitForICTRL(false, 8000);
++      return after.state === 'ready' ? { state: 'stopping' } : after;
++    }
++    await invoke('phoneControl', 'service', { action: 'start', callback });
++    const after = await waitForICTRL(true, 30000);
++    return after.state === 'ready'
++      ? { ...after, started: true }
++      : { state: 'timeout', waitedSeconds: 30, reason: after.reason };
++  },
++});
++
+ const nlp = defineTool({
+   name: 'text_analysis',
+   description:
+@@ -1952,6 +2024,7 @@ export const TOOLS = {
+   calendar: calendar,
+   reminders: reminders,
+   open: openUrl,
++  phoneControl: phoneControl,
+   nlp: nlp,
+   maps: maps,
+   vision: vision,
+diff --git a/engine/skills/ios-environment/references/phone-control.md b/engine/skills/ios-environment/references/phone-control.md
+index e46e165..c48f5d9 100644
+--- a/engine/skills/ios-environment/references/phone-control.md
++++ b/engine/skills/ios-environment/references/phone-control.md
+@@ -13,16 +13,19 @@ Use iCTRL only when nothing else can do the job. In order:
+ 
+ If the user asks you to operate another app, check first whether one of the above already does it.
+ 
+-## Is it there?
+-
+-The service listens on `http://127.0.0.1:8200`, on this phone only.
+-
+-```bash
+-curl -s -m 3 http://127.0.0.1:8200/whoami
+-```
+-
+-- **An answer** (JSON with the device id and version): it is running. Go on.
+-- **No answer**: start it yourself with the native `open_url` tool and `ictrl://start?callback=${FISH_POCKET_URL_SCHEME:-fishpocket}://`, wait up to ten seconds, then check `whoami` once more. Do not ask whether to start it. If it still does not answer, return to this app and explain that iCTRL is missing, expired, unmounted or needs its one-time pairing approval. Do not retry in a loop.
++## Make the service ready
++
++The service listens on `http://127.0.0.1:8200`, on this phone only. Immediately before the first
++iCTRL screen action in every task, call `phone_control_service` with `action: ensure_ready`.
++
++- **ready**: the tool received the service's real `/whoami` answer. Go on.
++- **timeout**: do not try any screen action and do not claim that the service was ready. Return to
++  this app and explain that iCTRL may be missing, expired, unmounted or waiting for its one-time
++  pairing approval. The tool already tried to start it once and waited 30 seconds; do not retry it
++  in a loop.
++- Never start iCTRL with `open_url`, a shell command, a raw `ictrl://` link, a fixed sleep, or your
++  own `curl` polling loop. The dedicated tool owns the status → one start → readiness wait state
++  machine, so your turn cannot continue before the result is known.
+ - **The user starts it and it still fails, or the runner will not open**: see Troubleshooting below.
+ 
+ ## Using it
+diff --git a/engine/test/ios-native.test.mjs b/engine/test/ios-native.test.mjs
+index e482951..0cdca37 100644
+--- a/engine/test/ios-native.test.mjs
++++ b/engine/test/ios-native.test.mjs
+@@ -58,7 +58,7 @@ test('tool names are unique and stable', () => {
+   // change for any skill or plugin that mentions them.
+   assert.deepEqual(names.sort(),
+     ['alarm', 'browser', 'calendar', 'clipboard', 'compose', 'contacts', 'device_info', 'files', 'health',
+-     'homekit', 'image_analysis', 'location', 'maps', 'music', 'notify', 'open_url', 'photos',
++     'homekit', 'image_analysis', 'location', 'maps', 'music', 'notify', 'open_url', 'phone_control_service', 'photos',
+      'reminders', 'text_analysis', 'transcribe_audio', 'weather']);
+ });
+ 
+diff --git a/native/ios-native/caps_open.m b/native/ios-native/caps_open.m
+index c1eddf8..c00e481 100644
+--- a/native/ios-native/caps_open.m
++++ b/native/ios-native/caps_open.m
+@@ -32,7 +32,6 @@ static NSSet<NSString *> *allowed_schemes(void) {
+       @"sms",               // a draft
+       @"maps",              // Apple Maps
+       @"shortcuts",         // the user's own automations
+-      @"ictrl",             // the local phone-control runner; iOS still shows its system banner
+       @"itms-apps",         // App Store page
+       @"calshow",           // Calendar, at a date
+       @"x-apple-reminderkit",
+@@ -79,11 +78,44 @@ static void open_url(NSDictionary *args, DshNativeReply reply) {
+   });
+ }
+ 
++/// iCTRL is deliberately not part of the general URL opener. Starting its XCUITest runner puts
++/// iOS into the system-owned "Automation Running" state, so the agent must go through the
++/// phone-control state machine, which probes readiness and stops only sessions it started.
++static void control_service(NSDictionary *args, DshNativeReply reply) {
++  NSString *action = args[@"action"];
++  if (![action isEqualToString:@"start"] && ![action isEqualToString:@"stop"]) {
++    reply(nil, @"phone control needs action 'start' or 'stop'");
++    return;
++  }
++  NSString *callback = args[@"callback"];
++  if (![callback isKindOfClass:NSString.class] || callback.length == 0) callback = @"fishpocket://";
++
++  NSURLComponents *parts = [[NSURLComponents alloc] init];
++  parts.scheme = @"ictrl";
++  parts.host = action;
++  parts.queryItems = @[[NSURLQueryItem queryItemWithName:@"callback" value:callback]];
++  NSURL *url = parts.URL;
++  if (url == nil) {
++    reply(nil, @"could not form the iCTRL service URL");
++    return;
++  }
++  dsh_native_on_main(^{
++    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL opened) {
++      if (opened) reply(@{@"opened": @YES, @"action": action}, nil);
++      else reply(nil, @"iCTRL is not installed or its signature is no longer valid");
++    }];
++  });
++}
++
+ void dsh_native_open(NSString *op, NSDictionary *args, DshNativeReply reply) {
+   if ([op isEqualToString:@"url"]) {
+     open_url(args, reply);
+     return;
+   }
++  if ([op isEqualToString:@"service"]) {
++    control_service(args, reply);
++    return;
++  }
+   // Unreachable: the dispatcher checked `op` against the table first.
+   reply(nil, [NSString stringWithFormat:@"open has no operation '%@'", op]);
+ }
+diff --git a/native/ios-native/ios_native.m b/native/ios-native/ios_native.m
+index da3a4d5..c5c809c 100644
+--- a/native/ios-native/ios_native.m
++++ b/native/ios-native/ios_native.m
+@@ -79,6 +79,8 @@ static const dsh_capability CAPABILITIES[] = {
+   // `open` leaves the app, so it reaches no user data of ours and needs no
+   // permission — what it needs instead is a scheme allowlist, in caps_open.m.
+   {"open",     dsh_native_open,     {"url", NULL}, NULL, {NULL}, false},
++  // Separate from the generic URL opener: its engine tool owns readiness polling and cleanup.
++  {"phoneControl", dsh_native_open, {"service", NULL}, NULL, {NULL}, false},
+   {"nlp",      dsh_native_nlp,      {"language", "entities", "similar", NULL}, NULL, {NULL}, false},
+   // MapKit's search and directions are Apple's servers answering a query, not
+   // the user's position — no permission, and "near me" stays a `location` question.
+
