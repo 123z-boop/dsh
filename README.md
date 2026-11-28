@@ -15,7 +15,7 @@
 
 ## 仓库结构
 
-- `fish-pocket.patch`：在上游 Fish Pocket 固定版本上应用的功能修改。
+- `fish-pocket.patch`：在上游 Fish Pocket 固定版本上应用的功能修改，包含清理混合签名的导入包流程。
 - `.github/workflows/build-fish-pocket-ipa.yml`：macOS/iPhoneOS ARM64 构建流程。
 - `ipa-delivery-cert.pem`：仅用于加密临时下载地址的公钥证书，不包含私钥。
 
@@ -26,6 +26,6 @@
 1. 打开仓库的 **Actions** 页面。
 2. 选择 **Build Fish Pocket iPhone IPA**。
 3. 点击 **Run workflow**。
-4. 构建成功后，在仓库 **Releases** 页面打开草稿版本并下载 `*-import.ipa`。
+4. 构建成功后，从 Actions Artifact 或仓库草稿 Release 下载 `*-clean-import.ipa`。
 
-IPA 是 iPhoneOS ARM64 导入包，不包含你的个人签名。安装时仍需使用你自己的签名/侧载方式。
+`*-clean-import.ipa` 会移除旧签名、分享扩展、Widget/实时活动和 Watch App，仅保留主 App 与必需 Framework。它不包含 Apple 个人签名；签名工具必须用同一证书递归签署主 App 及所有 Framework，并嵌入匹配的描述文件。
