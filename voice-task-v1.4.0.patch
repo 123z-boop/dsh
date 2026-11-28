@@ -1,0 +1,757 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5214347f2881a8119d4ea1b189a83ed8b36b93c2..6a2b1203062ca544cb12a0c07a1a61381101bb4d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -196,6 +196,8 @@ App 给系统提供新对话、打开 Bot、打开 Mini App、打开网页版、
+ - 操作在 `app/DshIOS/ShortcutIntents.swift`，「新对话」「打开 Mini App」「打开网页版」在 `app/Shared`（小组件和控制中心也用）。「打开 Mini App」「打开网页版」也是把它们放到主屏幕、点开不经过网页的办法之一（见 Mini Apps 一节的「放到主屏幕」）。Siri 说法和「快捷指令」首页的格子在 `app/DshIOS/AppShortcuts.swift`，说法的译文在 `app/DshIOS/AppShortcuts.xcstrings`，`scripts/sync-strings.sh` 不管它，要手动补齐各语言；每句说法都必须带上 App 名。
+ - Bot 和 Mini App 的列表来自 App Group 里 App 写好的文件（`Share/targets.json`、`mini-apps.json`），系统读它们不需要引擎。列表变了要调 `DshShortcuts.updateAppShortcutParameters()`，Siri 才认得新名字。
+ - 「执行语音任务」由 Siri 收集一段文字，再打开 App 交给本机引擎的新会话立即发送；最终回复由「设置 → 朗读」选中的服务自动朗读。通用 Agent 任务可能很长，也可能等待审批，所以不要把它改成锁屏后台 Intent；锁屏下由系统先完成 Face ID，再在前台继续。只有「新建提醒」是无需打开 App 的锁屏后台操作。
++- Siri 语音任务默认由 `CompactTaskWindow` 显示应用内半屏会话；设置里的「语音任务半屏窗」可以关掉自动弹出。关闭半屏只清掉展示状态，不能释放或停止会话；普通对话顶栏的「半屏显示」使用同一视图。语音任务从第一轮开始立即建立 Live Activity，灵动岛显示详细步骤，锁屏卡只保留标题、状态和时长。
++- 操作其他 App 时先按 `engine/skills/ios-environment/references/phone-control.md` 选择本机能力；只有没有原生接口时才自动用 `open_url` 启动 iCTRL。`PhoneAutomationCoordinator` 在 turn 结束或回到本 App 等待用户时请求 `ictrl://stop`。Automation Running 是 XCUITest 的系统安全提示，不能隐藏、替换或伪装成灵动岛。
+ - 「打开 Bot」「打开 Mini App」的参数必须是必填。改成选填后，系统在「快捷指令」首页就不再按 Bot、按 Mini App 展开格子。
+ - iOS 26 及以前，新建自动化时那排 App 格子只列基础操作，选不了具体是哪个 Bot，所以要走「新建空白自动化」（iOS 26 叫「创建新快捷指令」）再搜「Bot」：iOS 18 起搜索结果直接列出每个 Bot，iOS 17 只有「打开 Bot」，加上后再点参数选。iOS 27 起自动化并进了普通快捷指令：先点「自动化」设触发条件，再搜「Bot」点选，返回即保存。这些步骤写在探索页的「快捷指令」教程里（`ShortcutsGuidePage`），按系统版本各一套。系统改了这套界面，或者新增、改名了操作，就去 iOS 17、18、26、27 的模拟器上照着走一遍，再改教程。
+ - 模拟器上定时自动化不会真的触发，「到点打开」只能在真机上验证。
+diff --git a/README.md b/README.md
+index 9c3e492262c5ba7d2df01d83926020f86b5e37fe..e65af7cf3746fdf6fc697cb765cd1a111a9fe739 100644
+--- a/README.md
++++ b/README.md
+@@ -172,7 +172,9 @@ DEVELOPMENT_TEAM=<你的团队 ID> scripts/run-device.sh
+ 
+ ### 大肥鱼 Siri 语音任务测试版
+ 
+-如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。生成的 `DaFeiYuVoice-*-voice-task-nosymlink-resignable.ipa` 是供递归重新签名的 iPhone 真机包，版本管理沿用 `01_iPhone安装包`。桌面显示名是「大肥鱼」，Siri 指令「用大肥鱼执行任务」会先收集口述内容，再打开 App 自动发送给本机 DSH 引擎，完成后按「设置 → 朗读」自动念出结果。它会移除分享扩展、桌面小组件 / 实时活动和 Watch App，把 npm 符号链接实体化；随后按嵌套顺序为全部动态框架及主 App 写入经过严格校验的 4KB 代码页临时签名，给替换后的 CodeDirectory 预留更大空间。签名工具仍须用同一证书替换全部临时签名，并嵌入匹配的描述文件。它本身不是可直接安装的 Apple 正式签名包。
++如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。v1.4 会同时生成 `*-hybrid-island-*-resignable.ipa` 和 `*-hybrid-noisland-*-resignable.ipa`，版本管理沿用 `01_iPhone安装包`。桌面显示名是「大肥鱼」，Siri 指令「用大肥鱼执行任务」会先收集口述内容，再打开 App 自动发送给本机 DSH 引擎；默认出现可拉到全屏的半屏任务窗，关闭小窗不会停止任务，完成后按「设置 → 朗读」自动念出结果。任务优先使用无需接管屏幕的本机能力，确需点按其他 App 时自动启动 iCTRL，并在完成或返回等待用户时请求停止；iOS 自己显示的 Automation Running 提示不能由 App 隐藏。
++
++主版只保留 Live Activity 扩展，灵动岛显示状态、步骤和时长，锁屏卡保持最简；备用版不含扩展，用于手机签名工具不能递归签署 `.appex` 时回退。两版都会移除分享扩展和 Watch App、实体化 npm 符号链接；主版按 Framework → Live Activity 扩展 → 主 App 的嵌套顺序写入并严格校验 4KB 代码页临时签名，备用版在移除扩展后重新封印主 App。签名工具仍须用同一证书替换所有临时签名，并为主 App（以及主版扩展）嵌入匹配的描述文件。它们本身不是可直接安装的 Apple 正式签名包。
+ 
+ 在装有 Xcode 27.2 的 Mac 上，先在 Xcode 登录可为目标 iPhone 签名的开发者团队，并登记这台 iPhone。然后从项目目录导出签名 IPA。
+ 
+diff --git a/app/DshIOS/Core/WhatsNew.swift b/app/DshIOS/Core/WhatsNew.swift
+index 9f0f4753da8dd39f3751cfdf12c5c32cd399241e..cb3f3340c9d45dd8c4fd1d9f838df193712fd47d 100644
+--- a/app/DshIOS/Core/WhatsNew.swift
++++ b/app/DshIOS/Core/WhatsNew.swift
+@@ -47,6 +47,17 @@ enum WhatsNew {
+     /// Newest first. Until the app reaches an entry's version (and build, when it names one),
+     /// the entry is not shown. Entries of one version are shown together, newest first.
+     static let releases: [Release] = [
++        Release(version: "1.4.0", features: [
++            Feature(symbol: "rectangle.bottomhalf.inset.filled",
++                    title: "Siri 半屏任务窗",
++                    detail: "口述任务后在大肥鱼里显示半屏会话和实时运行步骤；关闭小窗不会停止任务，也可以在设置里关掉自动弹出。"),
++            Feature(symbol: "dynamic.island",
++                    title: "灵动岛任务进度",
++                    detail: "语音任务立即显示运行状态和用时；关闭半屏窗后仍能从灵动岛和简洁锁屏卡查看进度。"),
++            Feature(symbol: "hand.tap.fill",
++                    title: "自动启停 iCTRL",
++                    detail: "能用本机能力时不占用屏幕；必须操作其他 App 时自动启动 iCTRL，并在任务结束或回来等待你时请求停止。"),
++        ]),
+         Release(version: "1.3.0", features: [
+             Feature(symbol: "waveform.and.mic",
+                     title: "Siri 呼叫大肥鱼",
+diff --git a/app/DshIOS/DshIOSApp.swift b/app/DshIOS/DshIOSApp.swift
+index a4c4f5c96599ce046f00ae493b3b84d427b6c827..304c9da21b79c7ab00f9a4294de451c7f10b6d6d 100644
+--- a/app/DshIOS/DshIOSApp.swift
++++ b/app/DshIOS/DshIOSApp.swift
+@@ -36,6 +36,7 @@ struct DshIOSApp: App {
+             LiveActivityController.shared.scenePhaseChanged(to: phase)
+             WatchLink.shared.scenePhaseChanged(to: phase)
+             PhoneRecorder.shared.scenePhaseChanged(to: phase)
++            PhoneAutomationCoordinator.shared.scenePhaseChanged(to: phase)
+         }
+     }
+ }
+diff --git a/app/DshIOS/LiveActivityController.swift b/app/DshIOS/LiveActivityController.swift
+index 9aba7b56806434748e23cbf5061aa684ece33416..6c26e01f2b1a39430c9c0dde9b862debeae56afe 100644
+--- a/app/DshIOS/LiveActivityController.swift
++++ b/app/DshIOS/LiveActivityController.swift
+@@ -32,6 +32,9 @@ final class LiveActivityController {
+     private var pendingStart: Task<Void, Never>?
+     /// When the work behind `pendingStart` began, so the timer counts from there.
+     private var runStartedAt: Date?
++    /// Siri and compact-window tasks should appear in the Dynamic Island at once instead of
++    /// waiting for the normal ten-second foreground threshold.
++    private var immediateSessions: Set<String> = []
+     /// 已完成 still on the lock screen; a return to the app clears it.
+     private var finished: Activity<DshActivityAttributes>?
+     private var onScreen = true
+@@ -77,6 +80,12 @@ final class LiveActivityController {
+         }
+     }
+ 
++    func startImmediately(for sessionId: String) {
++        immediateSessions.insert(sessionId)
++        guard wanted?.sessionId == sessionId, activity?.activityState != .active else { return }
++        start()
++    }
++
+     /// Re-derive on every change of what the state reads (sessions, approvals, projections, and
+     /// the last block of the session followed for its step).
+     private func observe() {
+@@ -168,6 +177,10 @@ final class LiveActivityController {
+             lastSent = .now
+             Task { await activity.update(ActivityContent(state: next, staleDate: nil), alertConfiguration: alert) }
+         } else if onScreen {
++            if immediateSessions.contains(next.sessionId) {
++                start()
++                return
++            }
+             guard pendingStart == nil else { return }
+             runStartedAt = .now
+             pendingStart = Task { [weak self] in
+@@ -201,6 +214,7 @@ final class LiveActivityController {
+     /// on the lock screen, while the island lets go at once.
+     private func finish(at endedAt: Date) {
+         guard let activity, var state = last else { return }
++        immediateSessions.remove(state.sessionId)
+         self.activity = nil
+         last = nil
+         state.phase = .done
+diff --git a/app/DshIOS/Models/AppModel.swift b/app/DshIOS/Models/AppModel.swift
+index f0bc1861e3f868ecc309fac006b9b7881959ed39..e09c06dc6cdb881e5e94c1aeff8eeb232602f581 100644
+--- a/app/DshIOS/Models/AppModel.swift
++++ b/app/DshIOS/Models/AppModel.swift
+@@ -156,6 +156,8 @@ final class AppModel {
+     var pendingPrompts: [String: String] = [:]
+     /// New conversations created by Siri whose first answer should be read automatically.
+     @ObservationIgnored private var pendingVoiceTaskSessions: Set<String> = []
++    /// The conversation presented in the in-app half-height task window.
++    var compactTask: CompactTaskPresentation?
+     /// Files another app shared, waiting for a session's composer to attach them.
+     var pendingFiles: [String: SharedFiles] = [:]
+     /// Sessions whose composer takes the keyboard when it appears (`fishpocket://new`).
+@@ -374,6 +376,10 @@ final class AppModel {
+         pendingVoiceTaskSessions.insert(sessionId)
+     }
+ 
++    func presentCompactTask(_ sessionId: String) {
++        compactTask = CompactTaskPresentation(sessionId: sessionId)
++    }
++
+     /// Read exactly the first turn that belongs to a Siri voice task. The durable final answer is
+     /// preferred over streamed fragments so tool preambles and retried attempts are not repeated.
+     func attachVoiceTask(to session: SessionModel) {
+@@ -384,6 +390,7 @@ final class AppModel {
+             switch signal {
+             case .turnStarted:
+                 turnStarted = true
++                LiveActivityController.shared.startImmediately(for: session.sessionId)
+             case .text:
+                 break
+             case .turnEnded(let failed):
+diff --git a/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift b/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..491ee3d0ba0ee3ec0f38caeb2f8f5a61c496ea4f
+--- /dev/null
++++ b/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
+@@ -0,0 +1,58 @@
++import SwiftUI
++import UIKit
++
++/// Owns iCTRL only for turns that use phone automation. iOS's Automation Running banner cannot
++/// be hidden; stopping promptly keeps that system UI on screen for the shortest useful time.
++@MainActor
++final class PhoneAutomationCoordinator {
++    static let shared = PhoneAutomationCoordinator()
++
++    private var sessions: Set<String> = []
++    private var leftApp = false
++    private var stopTask: Task<Void, Never>?
++
++    private init() {}
++
++    func markUsed(session: String) {
++        sessions.insert(session)
++        leftApp = UIApplication.shared.applicationState == .background
++        stopTask?.cancel()
++        stopTask = nil
++    }
++
++    func turnEnded(session: String) {
++        guard sessions.remove(session) != nil else { return }
++        if sessions.isEmpty { requestStop(force: true) }
++    }
++
++    /// Returning here normally means the agent came back to report completion or ask for a
++    /// password, approval or answer. Stop even if that turn remains open waiting for the user.
++    func scenePhaseChanged(to phase: ScenePhase) {
++        guard !sessions.isEmpty else { return }
++        switch phase {
++        case .background:
++            leftApp = true
++            stopTask?.cancel()
++            stopTask = nil
++        case .active where leftApp:
++            stopTask?.cancel()
++            stopTask = Task { [weak self] in
++                try? await Task.sleep(for: .seconds(4))
++                guard !Task.isCancelled else { return }
++                self?.requestStop(force: false)
++            }
++        default:
++            break
++        }
++    }
++
++    private func requestStop(force: Bool) {
++        guard force || !sessions.isEmpty else { return }
++        sessions.removeAll()
++        leftApp = false
++        stopTask?.cancel()
++        stopTask = nil
++        guard let url = URL(string: "ictrl://stop?callback=\(DshLink.scheme)://") else { return }
++        UIApplication.shared.open(url)
++    }
++}
+diff --git a/app/DshIOS/PhoneControl/PhoneRecorder.swift b/app/DshIOS/PhoneControl/PhoneRecorder.swift
+index 18bba6c890d2d367661bceed516a8a85ba5e4367..4e980dbe2860895ff01b4826aa1df0095db5473b 100644
+--- a/app/DshIOS/PhoneControl/PhoneRecorder.swift
++++ b/app/DshIOS/PhoneControl/PhoneRecorder.swift
+@@ -63,15 +63,19 @@ final class PhoneRecorder {
+     func observe(_ event: JSON, session: String, request: @autoclosure () -> String?) {
+         switch event["type"].string {
+         case "assistant/message":
+-            guard current == nil, Self.enabled, let turn = event["data"]["turn"].int else { return }
++            guard let turn = event["data"]["turn"].int else { return }
+             let usesICTRL = event["data"]["message"]["content"].array.contains { part in
+                 guard part["type"].string == "tool-call" else { return false }
+                 let args = part["arguments"].string
+                     ?? (try? JSONEncoder().encode(part["arguments"])).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+-                return args.contains("ictrl_rpc")
++                return args.contains("ictrl_rpc") || args.contains("ictrl://start")
++            }
++            if usesICTRL {
++                PhoneAutomationCoordinator.shared.markUsed(session: session)
++                if current == nil, Self.enabled { start(session: session, turn: turn, request: request()) }
+             }
+-            if usesICTRL { start(session: session, turn: turn, request: request()) }
+         case "turn/end":
++            PhoneAutomationCoordinator.shared.turnEnded(session: session)
+             if let current, current.session == session { stop() }
+         default:
+             break
+diff --git a/app/DshIOS/Views/CompactTaskWindow.swift b/app/DshIOS/Views/CompactTaskWindow.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1100bd3aa07aaf078e16e8b1e16d0639cb7c10fc
+--- /dev/null
++++ b/app/DshIOS/Views/CompactTaskWindow.swift
+@@ -0,0 +1,139 @@
++import SwiftUI
++
++/// The one task shown in the in-app half-height window. Dismissing this presentation never
++/// cancels the Session that owns the work.
++struct CompactTaskPresentation: Identifiable, Equatable {
++    static let voiceEnabledKey = "voiceTaskCompactWindow"
++
++    let sessionId: String
++    let token: UUID
++
++    var id: UUID { token }
++
++    init(sessionId: String) {
++        self.sessionId = sessionId
++        token = UUID()
++    }
++
++    static var voiceEnabled: Bool {
++        UserDefaults.standard.object(forKey: voiceEnabledKey) as? Bool ?? true
++    }
++}
++
++/// A compact reader for a running conversation. Tool calls, streaming text and durable replies
++/// reuse the same timeline rows as the full conversation.
++struct CompactTaskWindow: View {
++    let presentation: CompactTaskPresentation
++    let openFullConversation: () -> Void
++
++    @Environment(AppModel.self) private var app
++    @Environment(\.dismiss) private var dismiss
++    @State private var model: SessionModel?
++    @State private var detent: PresentationDetent = .medium
++
++    private var sessionId: String { presentation.sessionId }
++
++    var body: some View {
++        NavigationStack {
++            Group {
++                if let model {
++                    timeline(model)
++                } else {
++                    ConversationLoading().background(Palette.background)
++                }
++            }
++            .background(Palette.background)
++            .navigationTitle(app.title(of: sessionId))
++            .navigationBarTitleDisplayMode(.inline)
++            .toolbar {
++                ToolbarItem(placement: .topBarLeading) {
++                    Button(action: close) { Image(systemName: "xmark") }
++                        .accessibilityLabel("关闭小窗")
++                }
++                ToolbarItemGroup(placement: .topBarTrailing) {
++                    Button(action: openFull) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
++                        .accessibilityLabel("打开完整会话")
++                    if let model, model.running {
++                        Button(role: .destructive) { Task { await model.cancel() } } label: {
++                            Image(systemName: "stop.fill")
++                        }
++                        .accessibilityLabel("停止任务")
++                    }
++                }
++            }
++        }
++        .presentationDetents([.medium, .large], selection: $detent)
++        .presentationDragIndicator(.visible)
++        .presentationCornerRadius(32)
++        .task {
++            let session = app.localSessions.acquire(sessionId) {
++                let session = SessionModel(sessionId: sessionId, app: app)
++                session.subagentAddress = app.subagentAddress(for: sessionId)
++                return session
++            }
++            app.attachVoiceTask(to: session)
++            model = session
++        }
++        .onDisappear {
++            guard model != nil else { return }
++            app.localSessions.release(sessionId)
++        }
++    }
++
++    private func timeline(_ model: SessionModel) -> some View {
++        ScrollViewReader { proxy in
++            ScrollView {
++                TimelineRows {
++                    TimelineList(model: model)
++                        .modifier(LinkOpening())
++                    status(model)
++                    Color.clear.frame(height: 1).id("compact-task-bottom")
++                }
++            }
++            .scrollBounceBehavior(.always)
++            .onChange(of: updateToken(model), initial: true) { _, _ in
++                Task { @MainActor in
++                    try? await Task.sleep(for: .milliseconds(60))
++                    proxy.scrollTo("compact-task-bottom", anchor: .bottom)
++                }
++            }
++        }
++    }
++
++    @ViewBuilder
++    private func status(_ model: SessionModel) -> some View {
++        HStack(spacing: 8) {
++            if model.running {
++                ProgressView().controlSize(.small)
++                Text("正在执行…")
++            } else if app.isWaiting(sessionId) {
++                Image(systemName: "person.crop.circle.badge.questionmark")
++                Text("等待你的操作")
++                Spacer(minLength: 0)
++                Button("打开会话", action: openFull)
++            } else {
++                Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.running)
++                Text("任务已完成")
++            }
++            Spacer(minLength: 0)
++        }
++        .font(.subheadline)
++        .foregroundStyle(Palette.secondary)
++        .padding(.vertical, 8)
++    }
++
++    private func updateToken(_ model: SessionModel) -> String {
++        "\(model.items.last?.id ?? "")-\(model.live.count)-\(model.running)-\(app.isWaiting(sessionId))"
++    }
++
++    private func close() {
++        app.compactTask = nil
++        dismiss()
++    }
++
++    private func openFull() {
++        app.compactTask = nil
++        dismiss()
++        openFullConversation()
++    }
++}
+diff --git a/app/DshIOS/Views/ConversationView.swift b/app/DshIOS/Views/ConversationView.swift
+index cc5629594749aa320ae2c965f3c85bb1b6367f5f..7778a44d2d61be12be5942056570d476c846f3b8 100644
+--- a/app/DshIOS/Views/ConversationView.swift
++++ b/app/DshIOS/Views/ConversationView.swift
+@@ -381,6 +381,10 @@ struct ConversationView: View {
+                     }
+                     // A Bot's chat keeps its bar to the title and its menu: the workbench is in the menu.
+                     if bot == nil {
++                        Button { app.presentCompactTask(sessionId) } label: {
++                            Image(systemName: "rectangle.bottomhalf.inset.filled")
++                        }
++                        .accessibilityLabel("半屏显示")
+                         Button(action: toggleWorkbench) { Image(systemName: "apple.terminal") }
+                             .accessibilityLabel("工作台")
+                     }
+@@ -1098,7 +1102,7 @@ private struct TimelineFollow: View {
+ 
+ /// The timeline. Its own view so that projection and session-list updates, which
+ /// redraw `ConversationView`, do not re-diff every row.
+-private struct TimelineList: View {
++struct TimelineList: View {
+     let model: SessionModel
+     @Environment(\.botTimeline) private var bot
+     @Environment(\.botComposer) private var botChat
+diff --git a/app/DshIOS/Views/MainView.swift b/app/DshIOS/Views/MainView.swift
+index 2ad971bc100353174e8f6940b041ce26e862914a..6ab22897fb8688a4a1aaaa12f36b8d4a2fc4d1a4 100644
+--- a/app/DshIOS/Views/MainView.swift
++++ b/app/DshIOS/Views/MainView.swift
+@@ -554,6 +554,10 @@ struct MainView: View {
+     var body: some View {
+         shell
+         .sheet(item: $sheet) { page(of: $0).sheetNotices() }
++        .sheet(item: Binding(get: { app.compactTask }, set: { app.compactTask = $0 })) { compact in
++            CompactTaskWindow(presentation: compact) { open(session: compact.sessionId) }
++                .sheetNotices()
++        }
+         .sheet(item: $onboarding, onDismiss: onboardingDismissed) { step in
+             switch step {
+             case .signIn(let ref, let autoStart):
+@@ -1319,6 +1323,11 @@ struct MainView: View {
+                 selection = id
+                 // The engine may hand back the blank conversation already selected: shown all the same.
+                 if usesTabs { showInTabs(id) }
++                if voiceTask, CompactTaskPresentation.voiceEnabled {
++                    // The full conversation underneath owns the composer that submits `pendingPrompt`;
++                    // the sheet is a compact reader of the same Session.
++                    app.presentCompactTask(id)
++                }
+             }
+             catch {
+                 if let files { try? FileManager.default.removeItem(at: files.folder) }
+diff --git a/app/DshIOS/Views/SettingsView.swift b/app/DshIOS/Views/SettingsView.swift
+index e4cbb2ce6d98982117073fe57658246af7b26b71..6760838100bcc77c057120f4a38a07130c885c4c 100644
+--- a/app/DshIOS/Views/SettingsView.swift
++++ b/app/DshIOS/Views/SettingsView.swift
+@@ -62,6 +62,7 @@ private struct SettingsList: View {
+     @State private var languageChoice = AppLanguage.chosen ?? "system"
+     @State private var languageChanged = false
+     @AppStorage(BackgroundKeeper.continuedKey) private var continuedProcessing = false
++    @AppStorage(CompactTaskPresentation.voiceEnabledKey) private var voiceTaskCompactWindow = true
+     @AppStorage(WidgetSnapshotWriter.showTitlesKey) private var widgetTitles = true
+     /// Pushed from the 探索 tab rather than the root of the sheet (`SettingsView.pushed`).
+     let pushed: Bool
+@@ -118,6 +119,9 @@ private struct SettingsList: View {
+                 NavigationLink { SiriReminderSettingsPage() } label: {
+                     row("Siri 提醒", "checklist")
+                 }
++                Toggle(isOn: $voiceTaskCompactWindow) {
++                    Label("语音任务半屏窗", systemImage: "rectangle.bottomhalf.inset.filled")
++                }
+                 NavigationLink { ReadAloudSettingsPage() } label: {
+                     row("朗读", "speaker.wave.2", readingSummary)
+                 }
+diff --git a/app/LiveActivity/DshLiveActivity.swift b/app/LiveActivity/DshLiveActivity.swift
+index 8916829db9c83766a7d3ebf095b618109dab26cb..6e1ec2c1c83d85b0c785fa24c305f04967f9c0b3 100644
+--- a/app/LiveActivity/DshLiveActivity.swift
++++ b/app/LiveActivity/DshLiveActivity.swift
+@@ -150,7 +150,7 @@ private struct LockScreenView: View {
+     let state: DshActivityAttributes.ContentState
+ 
+     var body: some View {
+-        VStack(alignment: .leading, spacing: 6) {
++        VStack(alignment: .leading, spacing: 4) {
+             HStack(spacing: 6) {
+                 Dot(phase: state.phase)
+                 Text(Label.phase(state)).font(.caption.weight(.semibold)).foregroundStyle(Tint.of(state.phase))
+@@ -158,14 +158,9 @@ private struct LockScreenView: View {
+                 Elapsed(state: state).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+             }
+             Text(state.title).font(.headline).lineLimit(1)
+-            if let detail = state.detail {
+-                Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+-            } else {
+-                StepLine(state: state).font(.subheadline)
+-            }
+-            if let approval = state.approval { ApprovalButtons(approval: approval).padding(.top, 4) }
+         }
+-        .padding(16)
++        .padding(.horizontal, 16)
++        .padding(.vertical, 12)
+     }
+ }
+ 
+diff --git a/app/Shared/Localizable.xcstrings b/app/Shared/Localizable.xcstrings
+index 345ac2b65f8b4eff282f6fe1b77a945aef6632ab..3e2880fb02e2aaea18dd8ecc170d656261c4a2e1 100644
+--- a/app/Shared/Localizable.xcstrings
++++ b/app/Shared/Localizable.xcstrings
+@@ -1,6 +1,69 @@
+ {
+   "sourceLanguage" : "zh-Hans",
+   "strings" : {
++    "关闭小窗" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Close Window" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Cerrar ventana" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "小窓を閉じる" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "작은 창 닫기" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "關閉小窗" } }
++      }
++    },
++    "打开完整会话" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Open Full Conversation" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Abrir conversación completa" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "会話全体を開く" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "전체 대화 열기" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "開啟完整對話" } }
++      }
++    },
++    "停止任务" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stop Task" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Detener tarea" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを停止" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "작업 중지" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "停止任務" } }
++      }
++    },
++    "正在执行…" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Running…" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Ejecutando…" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "実行中…" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "실행 중…" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在執行…" } }
++      }
++    },
++    "任务已完成" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Task Complete" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Tarea completada" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスク完了" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "작업 완료" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "任務已完成" } }
++      }
++    },
++    "半屏显示" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Show Half-Screen" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Mostrar a media pantalla" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "半画面で表示" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "반 화면으로 표시" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "半螢幕顯示" } }
++      }
++    },
++    "语音任务半屏窗" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Voice Task Half-Screen Window" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Ventana de media pantalla para tareas de voz" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "音声タスクの半画面ウインドウ" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "음성 작업 반 화면 창" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "語音任務半螢幕窗" } }
++      }
++    },
+     "执行语音任务" : {
+       "localizations" : {
+         "en" : { "stringUnit" : { "state" : "translated", "value" : "Run Voice Task" } },
+diff --git a/app/project.yml b/app/project.yml
+index 7eaf9a0995650856a47de39bbbe624b074a9959f..5ad670014798625ab498456bac90867cabd455bd 100644
+--- a/app/project.yml
++++ b/app/project.yml
+@@ -26,8 +26,8 @@ settings:
+     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
+     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
+     # App Store and GitHub releases do bump it, or the update check never sees them.
+-    MARKETING_VERSION: "1.3.0"
+-    CURRENT_PROJECT_VERSION: "15"
++    MARKETING_VERSION: "1.4.0"
++    CURRENT_PROJECT_VERSION: "16"
+     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
+     SWIFT_EMIT_LOC_STRINGS: YES
+     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+diff --git a/engine/plugins/ios-native/tools.mjs b/engine/plugins/ios-native/tools.mjs
+index 0171d3a7fd0010365771a8249a056f6520478021..a04ac71f0cebd1588d60473fa62d33f695bfdf2e 100644
+--- a/engine/plugins/ios-native/tools.mjs
++++ b/engine/plugins/ios-native/tools.mjs
+@@ -423,7 +423,8 @@ const openUrl = defineTool({
+   description:
+     'Hand a URL to the app that owns it on this phone: a map, a draft email or text, the dialler '
+     + 'with a number filled in, the App Store, or a web page in the browser. Use it when the user '
+-    + 'asked you to take them somewhere; to merely offer a link, write a Markdown link in your '
++    + 'asked you to take them somewhere, or to start/stop the locally installed iCTRL service when '
++    + 'phone control needs it; to merely offer a link, write a Markdown link in your '
+     + 'reply instead, which works for any scheme and leaves the choice to them. Only a short list '
+     + 'of schemes is allowed, each one landing somewhere the user still has to act.',
+   parameters: {
+diff --git a/engine/skills/ios-environment/references/phone-control.md b/engine/skills/ios-environment/references/phone-control.md
+index a91fd750b334b20cc50fce2d975f4eebb6991aaf..e46e165cb593c404e6565ce1439041d415f2679d 100644
+--- a/engine/skills/ios-environment/references/phone-control.md
++++ b/engine/skills/ios-environment/references/phone-control.md
+@@ -22,7 +22,7 @@ curl -s -m 3 http://127.0.0.1:8200/whoami
+ ```
+ 
+ - **An answer** (JSON with the device id and version): it is running. Go on.
+-- **No answer**: it is not running. Tell the user to open the iCTRL app and tap 启动服务 (Start Server), or use 操控手机 (Phone control) on the app's 探索 (Explore) tab (in the sidebar on an iPad before iOS 18). Then stop. Do not retry in a loop.
++- **No answer**: start it yourself with the native `open_url` tool and `ictrl://start?callback=${FISH_POCKET_URL_SCHEME:-fishpocket}://`, wait up to ten seconds, then check `whoami` once more. Do not ask whether to start it. If it still does not answer, return to this app and explain that iCTRL is missing, expired, unmounted or needs its one-time pairing approval. Do not retry in a loop.
+ - **The user starts it and it still fails, or the runner will not open**: see Troubleshooting below.
+ 
+ ## Using it
+@@ -51,6 +51,8 @@ The only exception: the user asked to be left in the other app when you finish.
+ 
+ If returning fails (the service stopped, the call errors), say so in your reply anyway.
+ 
++The app observes iCTRL tool calls and requests `ictrl://stop` after the turn ends or after you return here to wait for the user. You do not need to leave the service running. iCTRL may still require the user to long-press its stop notification; that confirmation cannot be bypassed.
++
+ ## Recording
+ 
+ While you operate other apps, this app records the screen from iCTRL's own live stream, unless the user switched it off (操控手机 › 录下操作过程 / Record What It Does). It starts with your first call through `ictrl_rpc` in a turn and stops when the turn ends or the app has been back in front for a few seconds. The recording shows up under that turn as 操作录像 (Screen Recording): it plays at 2× by default, and its share button makes a framed video. It has no sound (iCTRL captures the picture only), stays on this phone, and is not sent to you or the model provider.
+diff --git a/native/ios-native/caps_open.m b/native/ios-native/caps_open.m
+index 8b1217d38aae5ddb81760c1dd0e33be8689e3ebe..c1eddf87a1efe1a95490e5e4890242240c6b23d6 100644
+--- a/native/ios-native/caps_open.m
++++ b/native/ios-native/caps_open.m
+@@ -32,6 +32,7 @@ static NSSet<NSString *> *allowed_schemes(void) {
+       @"sms",               // a draft
+       @"maps",              // Apple Maps
+       @"shortcuts",         // the user's own automations
++      @"ictrl",             // the local phone-control runner; iOS still shows its system banner
+       @"itms-apps",         // App Store page
+       @"calshow",           // Calendar, at a date
+       @"x-apple-reminderkit",
+diff --git a/scripts/build-import-ipa.sh b/scripts/build-import-ipa.sh
+index d493f58f393d13d714d5e6e0a545733234acfdd3..e66416c27c71f63a5ba53395493dd2e4861bf395 100644
+--- a/scripts/build-import-ipa.sh
++++ b/scripts/build-import-ipa.sh
+@@ -46,21 +46,25 @@ xcrun lipo -verify_arch arm64 "$app/$executable"
+ /usr/libexec/PlistBuddy -c 'Delete :UIDeviceFamily' "$info" 2>/dev/null || true
+ /usr/libexec/PlistBuddy -c 'Delete :UISupportedDevices' "$info" 2>/dev/null || true
+ 
+-# Xcode leaves the outer app, extensions and watch app unsigned when
+-# CODE_SIGNING_ALLOWED=NO, while Python's installer ad-hoc signs its extension
+-# frameworks. First reduce the package to one app and clear that mixed state.
+-# We then ad-hoc sign every framework and the app. This deliberately keeps valid
+-# LC_CODE_SIGNATURE/CodeDirectory storage in each Mach-O: mobile signing tools
+-# can replace the temporary signatures without trying to grow an unsigned main
+-# executable, an operation that some tools perform incorrectly.
+-for nested in "$app/PlugIns" "$app/Watch"; do
+-  if [[ -e "$nested" ]]; then
+-    case "$nested" in
+-      "$app"/*) rm -rf -- "$nested" ;;
+-      *) echo "Refusing to remove an unexpected nested path: $nested" >&2; exit 1 ;;
++# Keep only the Live Activity extension. The share extension and Watch app need
++# extra profiles and are not part of this sideload build. A second no-extension
++# package is produced below for signers that cannot recursively sign an appex.
++live="$app/PlugIns/DshLiveActivity.appex"
++if [[ ! -d "$live" ]]; then
++  echo "The Live Activity extension was not built." >&2
++  exit 1
++fi
++if [[ -d "$app/Watch" ]]; then
++  rm -rf -- "$app/Watch"
++fi
++while IFS= read -r -d '' extension; do
++  if [[ "$extension" != "$live" ]]; then
++    case "$extension" in
++      "$app/PlugIns/"*) rm -rf -- "$extension" ;;
++      *) echo "Refusing to remove an unexpected extension: $extension" >&2; exit 1 ;;
+     esac
+   fi
+-done
++done < <(find "$app/PlugIns" -mindepth 1 -maxdepth 1 -type d -name '*.appex' -print0)
+ 
+ while IFS= read -r -d '' bundle; do
+   if codesign -d "$bundle" >/dev/null 2>&1; then
+@@ -71,10 +75,11 @@ done < <(find "$app" -depth -type d \( -name '*.framework' -o -name '*.appex' -o
+ find "$app" -type d -name _CodeSignature -prune -exec rm -rf -- {} +
+ find "$app" -type f -name embedded.mobileprovision -delete
+ 
+-if [[ -d "$app/PlugIns" || -d "$app/Watch" ]] ||
++if [[ ! -d "$live" || -d "$app/Watch" ]] ||
++   [[ "$(find "$app/PlugIns" -mindepth 1 -maxdepth 1 -type d -name '*.appex' | wc -l | tr -d ' ')" != 1 ]] ||
+    find "$app" \( -type d -name _CodeSignature -o -type f -name embedded.mobileprovision \) \
+      -print -quit | grep -q .; then
+-  echo "The import app still contains nested targets or signing material." >&2
++  echo "The import app does not contain exactly one unsigned Live Activity extension." >&2
+   exit 1
+ fi
+ while IFS= read -r -d '' bundle; do
+@@ -82,7 +87,7 @@ while IFS= read -r -d '' bundle; do
+     echo "A stale signature remains on $bundle." >&2
+     exit 1
+   fi
+-done < <(find "$app" -depth -type d \( -name '*.framework' -o -name '*.app' \) -print0)
++done < <(find "$app" -depth -type d \( -name '*.framework' -o -name '*.appex' -o -name '*.app' \) -print0)
+ 
+ # Several npm command shims are symbolic links. Some iOS-native ZIP/signing
+ # engines extract them as ordinary files but still seal them as links, which
+@@ -111,10 +116,10 @@ if find "$app" -type l -print -quit | grep -q .; then
+ fi
+ xattr -cr "$app"
+ 
+-# Recreate structurally valid, replaceable signature slots. Sign inner code
+-# before its container, matching Apple's required nesting order. The main app
+-# intentionally receives no protected entitlements here: the installation tool
+-# must derive its final entitlements from the selected provisioning profile.
++# Recreate structurally valid, replaceable signature slots. Sign inner code in
++# Apple's required Framework -> extension -> main-app order. These temporary
++# signatures intentionally receive no protected entitlements: the installation
++# tool must derive final entitlements from its selected provisioning profiles.
+ signed_frameworks=0
+ while IFS= read -r -d '' framework; do
+   codesign --force --sign - --timestamp=none --generate-entitlement-der --pagesize 4096 "$framework"
+@@ -127,6 +132,8 @@ if (( signed_frameworks == 0 )); then
+   exit 1
+ fi
+ 
++codesign --force --sign - --timestamp=none --generate-entitlement-der --pagesize 4096 "$live"
++codesign --verify --strict --verbose=2 "$live"
+ codesign --force --sign - --timestamp=none --generate-entitlement-der --pagesize 4096 "$app"
+ codesign --verify --deep --strict --verbose=4 "$app"
+ 
+@@ -150,12 +157,40 @@ fi
+ release_dir="$release_root/01_iPhone安装包"
+ mkdir -p "$release_dir"
+ timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+-name="DaFeiYuVoice-v$version-build$build-$timestamp-${build_dir##*.}-voice-task-nosymlink-resignable.ipa"
+-payload="$build_dir/Payload"
+-mkdir "$payload"
+-ditto "$app" "$payload/DshIOS.app"
+-ditto -c -k --keepParent "$payload" "$build_dir/$name"
+-unzip -tq "$build_dir/$name"
+-mv "$build_dir/$name" "$release_dir/$name"
+-printf 'Da Fei Yu voice-task IPA with 4K-page replaceable signature slots (%d links materialized): %s\n' \
+-  "$materialized_links" "$release_dir/$name"
++primary_name="DaFeiYuVoice-v$version-build$build-$timestamp-${build_dir##*.}-hybrid-island-nosymlink-resignable.ipa"
++fallback_name="DaFeiYuVoice-v$version-build$build-$timestamp-${build_dir##*.}-hybrid-noisland-nosymlink-resignable.ipa"
++
++package_ipa() {
++  local source_app="$1"
++  local output_name="$2"
++  local stage
++  stage="$(mktemp -d "$build_dir/package.XXXXXX")"
++  mkdir "$stage/Payload"
++  ditto "$source_app" "$stage/Payload/DshIOS.app"
++  ditto -c -k --keepParent "$stage/Payload" "$build_dir/$output_name"
++  unzip -tq "$build_dir/$output_name"
++  mv "$build_dir/$output_name" "$release_dir/$output_name"
++}
++
++package_ipa "$app" "$primary_name"
++
++# Removing the appex changes the main bundle's resource seal, so the fallback
++# gets a fresh main-app CodeDirectory after the extension is removed.
++fallback_app="$build_dir/Fallback/DshIOS.app"
++mkdir -p "$(dirname "$fallback_app")"
++ditto "$app" "$fallback_app"
++rm -rf -- "$fallback_app/PlugIns"
++codesign --remove-signature "$fallback_app"
++codesign --force --sign - --timestamp=none --generate-entitlement-der --pagesize 4096 "$fallback_app"
++codesign --verify --deep --strict --verbose=4 "$fallback_app"
++if [[ -d "$fallback_app/PlugIns" || -d "$fallback_app/Watch" ]] ||
++   find "$fallback_app" -type l -print -quit | grep -q .; then
++  echo "The no-island fallback still contains a nested target or symbolic link." >&2
++  exit 1
++fi
++package_ipa "$fallback_app" "$fallback_name"
++
++printf 'Da Fei Yu island IPA with one Live Activity extension, 4K-page replaceable signature slots (%d links materialized): %s\n' \
++  "$materialized_links" "$release_dir/$primary_name"
++printf 'Da Fei Yu no-island fallback IPA with 4K-page replaceable signature slots: %s\n' \
++  "$release_dir/$fallback_name"
+
