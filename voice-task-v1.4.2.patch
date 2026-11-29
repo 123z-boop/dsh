@@ -1,0 +1,484 @@
+diff --git a/README.md b/README.md
+index afe4adf040f5d0535c59647692818a626f96d0ba..08be62e0222d33f69653032f0c385863c3243081 100644
+--- a/README.md
++++ b/README.md
+@@ -172,7 +172,7 @@ DEVELOPMENT_TEAM=<你的团队 ID> scripts/run-device.sh
+ 
+ ### 大肥鱼 Siri 语音任务测试版
+ 
+-如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。v1.4.1 会同时生成 `*-hybrid-island-*-resignable.ipa` 和 `*-hybrid-noisland-*-resignable.ipa`，版本管理沿用 `01_iPhone安装包`。桌面显示名是「大肥鱼」，Siri 指令「用大肥鱼执行任务」会先收集口述内容，再打开 App 自动发送给本机 DSH 引擎，并在任务建立时创建灵动岛/锁屏实时活动；点灵动岛会回到对应会话，完成后按「设置 → 朗读」自动念出结果。设置里的「后台运行大肥鱼」控制离开前台后的静音保活，并显示真实运行状态。任务优先使用无需接管屏幕的本机能力，确需点按其他 App 时只启动一次 iCTRL，等待 `/whoami` 真正就绪后才继续，并在完成或返回等待用户时请求停止；iOS 自己显示的 Automation Running 提示不能由 App 隐藏。
++如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。v1.4.2 会同时生成 `*-hybrid-island-*-resignable.ipa` 和 `*-hybrid-noisland-*-resignable.ipa`，版本管理沿用 `01_iPhone安装包`。桌面显示名是「大肥鱼」，Siri 指令「用大肥鱼执行任务」会先收集口述内容，再打开 App 自动发送给本机 DSH 引擎，并在任务建立时创建灵动岛/锁屏实时活动；真实任务点灵动岛会回到对应会话，无任务的待命快捷入口则直接回到大肥鱼首页，不再创建虚拟会话。完成后可按「设置 → 朗读」自动念出结果。设置里的「后台运行大肥鱼」控制离开前台后的静音保活，并显示真实运行状态。任务优先使用无需接管屏幕的本机能力，确需点按其他 App 时只启动一次 iCTRL，等待 `/whoami` 真正就绪后才继续，并在完成或返回等待用户时请求停止；iOS 自己显示的 Automation Running 提示不能由 App 隐藏。
+ 
+ 主版只保留 Live Activity 扩展，灵动岛显示状态、步骤和时长，锁屏卡保持最简；备用版不含扩展，用于手机签名工具不能递归签署 `.appex` 时回退。两版都会移除分享扩展和 Watch App、实体化 npm 符号链接；主版按 Framework → Live Activity 扩展 → 主 App 的嵌套顺序写入并严格校验 4KB 代码页临时签名，备用版在移除扩展后重新封印主 App。签名工具仍须用同一证书替换所有临时签名，并为主 App（以及主版扩展）嵌入匹配的描述文件。它们本身不是可直接安装的 Apple 正式签名包。
+ 
+diff --git a/app/DshIOS/DshIOSApp.swift b/app/DshIOS/DshIOSApp.swift
+index 304c9da21b79c7ab00f9a4294de451c7f10b6d6d..3644f60a27069c705a49bcfb0d352152af941e2a 100644
+--- a/app/DshIOS/DshIOSApp.swift
++++ b/app/DshIOS/DshIOSApp.swift
+@@ -1,4 +1,5 @@
+ import SwiftUI
++import UIKit
+ 
+ @main
+ struct DshIOSApp: App {
+@@ -7,6 +8,7 @@ struct DshIOSApp: App {
+ 
+     @StateObject private var engine = NodeEngine.shared
+     @Environment(\.scenePhase) private var scenePhase
++    @UIApplicationDelegateAdaptor(DshApplicationDelegate.self) private var appDelegate
+ 
+     init() {
+         WhatsNew.noteLaunch()
+@@ -41,6 +43,12 @@ struct DshIOSApp: App {
+     }
+ }
+ 
++private final class DshApplicationDelegate: NSObject, UIApplicationDelegate {
++    func applicationWillTerminate(_ application: UIApplication) {
++        LiveActivityController.shared.applicationWillTerminate()
++    }
++}
++
+ /// A `fishpocket://` (or old `dsh://`) link a window received; the token tells a repeat of the same link apart.
+ struct LinkRequest: Equatable {
+     let link: DshLink
+diff --git a/app/DshIOS/LiveActivityController.swift b/app/DshIOS/LiveActivityController.swift
+index 33459ad4b35583c3640a40f931f785304beea44b..fc9c78ebcdda5390116181716198ee5e0fe1eaf1 100644
+--- a/app/DshIOS/LiveActivityController.swift
++++ b/app/DshIOS/LiveActivityController.swift
+@@ -18,6 +18,7 @@ final class LiveActivityController {
+ 
+     /// Work that runs longer than this gets an activity even if the app stays on screen.
+     private static let startDelay = Duration.seconds(10)
++    private static let launcherKey = "dsh.liveActivity.launcher"
+ 
+     static let shared = LiveActivityController()
+ 
+@@ -46,6 +47,8 @@ final class LiveActivityController {
+     private var pendingStep: Task<Void, Never>?
+     /// Last ActivityKit creation failure, surfaced in Settings instead of being console-only.
+     private(set) var lastError: String?
++    /// A session-free Live Activity the user explicitly keeps as a shortcut back to the app.
++    private var launcherEnabled = UserDefaults.standard.bool(forKey: launcherKey)
+     /// ActivityKit budgets updates: a turn of dozens of tool calls must not send one per call.
+     private static let stepInterval: TimeInterval = 1.5
+ 
+@@ -107,6 +110,7 @@ final class LiveActivityController {
+     struct Diagnostics {
+         let enabled: Bool
+         let activeCount: Int
++        let launcherEnabled: Bool
+         let lastError: String?
+     }
+ 
+@@ -114,31 +118,23 @@ final class LiveActivityController {
+         Diagnostics(
+             enabled: ActivityAuthorizationInfo().areActivitiesEnabled,
+             activeCount: Activity<DshActivityAttributes>.activities.filter { $0.activityState == .active }.count,
++            launcherEnabled: launcherEnabled,
+             lastError: lastError
+         )
+     }
+ 
+-    /// A user-initiated visual check from Settings. It ends automatically with normal task flow,
+-    /// or can be removed immediately from the same page.
+-    func startDiagnosticActivity() -> Result<Void, Error> {
++    /// Put a session-free shortcut in Dynamic Island. A real task temporarily replaces it;
++    /// when work becomes idle the shortcut returns and always opens the conversation home.
++    func startLauncherActivity() -> Result<Void, Error> {
+         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+             let error = NSError(domain: "DshLiveActivity", code: 1,
+                                 userInfo: [NSLocalizedDescriptionKey: String(localized: "系统已关闭实时活动")])
+             lastError = error.localizedDescription
+             return .failure(error)
+         }
+-        let state = State(
+-            phase: .running,
+-            sessionId: app?.currentSession ?? "live-activity-test",
+-            title: String(localized: "灵动岛测试"),
+-            others: 0,
+-            detail: String(localized: "测试活动已启动"),
+-            step: String(localized: "正在检查灵动岛"),
+-            stepSymbol: "waveform.path.ecg",
+-            approval: nil,
+-            startedAt: .now,
+-            endedAt: nil
+-        )
++        launcherEnabled = true
++        UserDefaults.standard.set(true, forKey: Self.launcherKey)
++        let state = launcherState()
+         do {
+             if let activity, activity.activityState == .active {
+                 Task { await activity.update(ActivityContent(state: state, staleDate: nil)) }
+@@ -157,6 +153,14 @@ final class LiveActivityController {
+     }
+ 
+     func endAllActivities() {
++        launcherEnabled = false
++        UserDefaults.standard.set(false, forKey: Self.launcherKey)
++        pendingFinish?.cancel()
++        pendingFinish = nil
++        pendingStart?.cancel()
++        pendingStart = nil
++        pendingStep?.cancel()
++        pendingStep = nil
+         activity = nil
+         finished = nil
+         last = nil
+@@ -167,6 +171,18 @@ final class LiveActivityController {
+         }
+     }
+ 
++    /// Best-effort cleanup when UIKit reports termination. iOS does not guarantee this callback
++    /// for an already suspended app removed from the app switcher, so stale activities are also
++    /// cleared on the next launch.
++    func applicationWillTerminate() {
++        pendingFinish?.cancel()
++        pendingStart?.cancel()
++        pendingStep?.cancel()
++        for item in Activity<DshActivityAttributes>.activities {
++            Task { await item.end(nil, dismissalPolicy: .immediate) }
++        }
++    }
++
+     /// Re-derive on every change of what the state reads (sessions, approvals, projections, and
+     /// the last block of the session followed for its step).
+     private func observe() {
+@@ -176,7 +192,10 @@ final class LiveActivityController {
+         hold(Self.runningSessions(in: app).first?.id)
+         let held = held
+         // A voice call has its own activity (`CallActivity`): the agent's waits until it ends.
+-        let next = withObservationTracking { CallCenter.shared.active ? nil : Self.state(of: app, held: held) } onChange: { [weak self] in
++        let observed = withObservationTracking {
++            let callActive = CallCenter.shared.active
++            return (callActive, callActive ? nil : Self.state(of: app, held: held))
++        } onChange: { [weak self] in
+             // Not at once: what it reads changes with every piece of a reply as it streams, and
+             // the activity is not drawn that often. A few times a second is as fresh as it shows.
+             Task { @MainActor in
+@@ -184,7 +203,7 @@ final class LiveActivityController {
+                 self?.observe()
+             }
+         }
+-        apply(next)
++        apply(observed.1, allowLauncher: !observed.0)
+     }
+ 
+     /// Follows the session whose step the activity shows.
+@@ -204,7 +223,8 @@ final class LiveActivityController {
+         }
+     }
+ 
+-    private func apply(_ next: State?) {
++    private func apply(_ incoming: State?, allowLauncher: Bool = true) {
++        let next = incoming ?? (allowLauncher && launcherEnabled ? launcherState() : nil)
+         wanted = next
+         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+             NSLog("[live-activity] disabled in Settings")
+@@ -229,7 +249,11 @@ final class LiveActivityController {
+         pendingFinish?.cancel()
+         pendingFinish = nil
+         if let activity, activity.activityState == .active {
+-            next.startedAt = last?.startedAt ?? next.startedAt
++            if let previous = last,
++               previous.phase != .idle, next.phase != .idle,
++               previous.sessionId == next.sessionId {
++                next.startedAt = previous.startedAt
++            }
+             guard next != last else { return }
+             // A new step of the same session waits its turn; anything else goes at once.
+             if var moved = last {
+@@ -258,6 +282,10 @@ final class LiveActivityController {
+             lastSent = .now
+             Task { await activity.update(ActivityContent(state: next, staleDate: nil), alertConfiguration: alert) }
+         } else if onScreen {
++            if next.phase == .idle {
++                start()
++                return
++            }
+             if immediateSessions.contains(next.sessionId) {
+                 start()
+                 return
+@@ -293,6 +321,21 @@ final class LiveActivityController {
+         }
+     }
+ 
++    private func launcherState() -> State {
++        State(
++            phase: .idle,
++            sessionId: "",
++            title: String(localized: "大肥鱼"),
++            others: 0,
++            detail: String(localized: "点击打开大肥鱼"),
++            step: nil,
++            stepSymbol: nil,
++            approval: nil,
++            startedAt: .now,
++            endedAt: nil
++        )
++    }
++
+     /// Seen on screen there is nothing to report; otherwise 已完成 for a few minutes
+     /// on the lock screen, while the island lets go at once.
+     private func finish(at endedAt: Date) {
+diff --git a/app/DshIOS/Views/MainView.swift b/app/DshIOS/Views/MainView.swift
+index f72febadfd2f72bca073071ec4000b305f884a77..058f9f193764e488fc53a943de0d87c7ef8eadae 100644
+--- a/app/DshIOS/Views/MainView.swift
++++ b/app/DshIOS/Views/MainView.swift
+@@ -1177,6 +1177,15 @@ struct MainView: View {
+         storeOpen = false
+         setDrawer(false)
+         switch link {
++        case .home:
++            // The idle Dynamic Island is a launcher. It has no synthetic session to resolve:
++            // return to the conversation home and never surface a "session not found" alert.
++            launchedUnderBot = false
++            botOpen = false
++            webOpen = false
++            selection = nil
++            tab = .sessions
++            sessionsPath.removeAll()
+         case .session(let id):
+             // A computer's session from the lock screen or a widget, after signing out: nothing to open.
+             if RemoteStore.sessionId(of: id) != nil, !app.remote.signedIn { return }
+diff --git a/app/DshIOS/Views/SettingsView.swift b/app/DshIOS/Views/SettingsView.swift
+index 0f75015832c3e87ba0c94e680f813bd585d1b07f..f83977b44bad8a9c59b9fe808cfeb5a191a0a4ac 100644
+--- a/app/DshIOS/Views/SettingsView.swift
++++ b/app/DshIOS/Views/SettingsView.swift
+@@ -345,6 +345,7 @@ private struct SettingsList: View {
+ private struct LiveActivityDiagnosticsPage: View {
+     @State private var enabled = false
+     @State private var activeCount = 0
++    @State private var launcherEnabled = false
+     @State private var lastError: String?
+     @State private var result: String?
+ 
+@@ -353,17 +354,18 @@ private struct LiveActivityDiagnosticsPage: View {
+             Section {
+                 LabeledContent("实时活动", value: enabled ? String(localized: "已开启") : String(localized: "已关闭"))
+                 LabeledContent("活动数量", value: "\(activeCount)")
++                LabeledContent("灵动岛快捷入口", value: launcherEnabled ? String(localized: "已开启") : String(localized: "已关闭"))
+                 if let lastError, !lastError.isEmpty {
+                     LabeledContent("最近错误") { Text(lastError).foregroundStyle(.red) }
+                 }
+             } footer: {
+-                Text("灵动岛由实时活动提供；关闭 App 界面不会结束任务，点灵动岛会回到对应会话。强制结束 App 后，iOS 可能暂时保留最后一张锁屏卡片。")
++                Text("没有任务时，灵动岛显示大肥鱼待命入口，点击直接回到首页；有任务时会显示真实进度并进入对应会话。强制结束 App 后 iOS 不保证通知 App，系统可能短暂保留最后一张卡片；再次启动会自动清理。")
+             }
+ 
+             Section {
+-                Button("测试灵动岛") {
+-                    switch LiveActivityController.shared.startDiagnosticActivity() {
+-                    case .success: result = String(localized: "测试活动已启动")
++                Button("显示灵动岛快捷入口") {
++                    switch LiveActivityController.shared.startLauncherActivity() {
++                    case .success: result = String(localized: "快捷入口已显示在灵动岛")
+                     case .failure(let error): result = error.localizedDescription
+                     }
+                     refresh()
+@@ -378,7 +380,7 @@ private struct LiveActivityDiagnosticsPage: View {
+                 }
+                 if let result { Text(result).font(.footnote).foregroundStyle(.secondary) }
+             } footer: {
+-                Text("如果测试失败，请到“设置 → 大肥鱼 → 实时活动”开启权限。iPhone 14 Pro 及后续支持机型会显示灵动岛，其他机型显示锁屏实时活动。")
++                Text("如果显示失败，请到“设置 → 大肥鱼 → 实时活动”开启权限。结束全部实时活动也会关闭待命快捷入口；需要时可再次打开。")
+             }
+         }
+         .listStyle(.insetGrouped)
+@@ -391,6 +393,7 @@ private struct LiveActivityDiagnosticsPage: View {
+         let diagnostics = LiveActivityController.shared.diagnostics()
+         enabled = diagnostics.enabled
+         activeCount = diagnostics.activeCount
++        launcherEnabled = diagnostics.launcherEnabled
+         lastError = diagnostics.lastError
+     }
+ }
+diff --git a/app/LiveActivity/DshLiveActivity.swift b/app/LiveActivity/DshLiveActivity.swift
+index 6e1ec2c1c83d85b0c785fa24c305f04967f9c0b3..eebe9113f0e68a40d091726fd7547fcd599723e2 100644
+--- a/app/LiveActivity/DshLiveActivity.swift
++++ b/app/LiveActivity/DshLiveActivity.swift
+@@ -56,7 +56,7 @@ struct DshLiveActivity: Widget {
+                     .padding(.leading, 4)
+                 }
+                 DynamicIslandExpandedRegion(.trailing) {
+-                    Elapsed(state: state)
++                    TrailingStatus(state: state)
+                         .font(.subheadline.monospacedDigit())
+                         .foregroundStyle(.secondary)
+                         .padding(.trailing, 4)
+@@ -81,7 +81,11 @@ struct DshLiveActivity: Widget {
+                 CompactLeading(state: state)
+             } compactTrailing: {
+                 Group {
+-                    if state.phase == .approval || state.phase == .question {
++                    if state.phase == .idle {
++                        Text("打开")
++                            .font(.caption2.weight(.semibold))
++                            .foregroundStyle(Tint.of(state.phase))
++                    } else if state.phase == .approval || state.phase == .question {
+                         Text(state.phase == .approval ? "待允许" : "待回答")
+                             .font(.caption2.weight(.semibold))
+                             .foregroundStyle(Tint.of(state.phase))
+@@ -131,7 +135,7 @@ private struct WristView: View {
+                     .foregroundStyle(Tint.of(state.phase))
+                     .lineLimit(1)
+                 Spacer(minLength: 0)
+-                Elapsed(state: state).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
++                TrailingStatus(state: state).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+             }
+             Text(state.title).font(.headline).lineLimit(1)
+             if let detail = state.detail {
+@@ -155,7 +159,7 @@ private struct LockScreenView: View {
+                 Dot(phase: state.phase)
+                 Text(Label.phase(state)).font(.caption.weight(.semibold)).foregroundStyle(Tint.of(state.phase))
+                 Spacer(minLength: 0)
+-                Elapsed(state: state).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
++                TrailingStatus(state: state).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+             }
+             Text(state.title).font(.headline).lineLimit(1)
+         }
+@@ -200,6 +204,19 @@ private struct ApprovalButtons: View {
+     }
+ }
+ 
++/// Counts up while working; the total once done.
++private struct TrailingStatus: View {
++    let state: DshActivityAttributes.ContentState
++
++    var body: some View {
++        if state.phase == .idle {
++            Text("打开").fontWeight(.semibold)
++        } else {
++            Elapsed(state: state)
++        }
++    }
++}
++
+ /// Counts up while working; the total once done.
+ private struct Elapsed: View {
+     let state: DshActivityAttributes.ContentState
+@@ -287,6 +304,7 @@ private enum Tint {
+ 
+     static func of(_ phase: DshActivityAttributes.ContentState.Phase) -> Color {
+         switch phase {
++        case .idle: .cyan
+         case .running: running
+         case .approval, .question: waiting
+         case .done: .secondary
+@@ -297,6 +315,7 @@ private enum Tint {
+ private enum Label {
+     static func phase(_ state: DshActivityAttributes.ContentState) -> String {
+         let base: String = switch state.phase {
++        case .idle: String(localized: "待命")
+         case .running: String(localized: "进行中")
+         case .approval: String(localized: "等你允许")
+         case .question: String(localized: "等你回答")
+diff --git a/app/Shared/DshActivity.swift b/app/Shared/DshActivity.swift
+index 434ff7666161ca4d0f64bf0ff31d8804a04ab665..8ef957eccea5a88ccc632b02e9b02eed2835d4fb 100644
+--- a/app/Shared/DshActivity.swift
++++ b/app/Shared/DshActivity.swift
+@@ -7,7 +7,7 @@ import Foundation
+ /// it (`LiveActivityController`), the extension draws it.
+ struct DshActivityAttributes: ActivityAttributes {
+     struct ContentState: Codable, Hashable {
+-        enum Phase: String, Codable { case running, approval, question, done }
++        enum Phase: String, Codable { case idle, running, approval, question, done }
+ 
+         var phase: Phase
+         /// The session in focus: the one waiting on the user, else the latest running one.
+@@ -32,7 +32,8 @@ struct DshActivityAttributes: ActivityAttributes {
+             var agentId: String
+         }
+ 
+-        var url: URL { DshLink.session(sessionId).url }
++        /// An idle activity is an app launcher, not a synthetic conversation.
++        var url: URL { phase == .idle ? DshLink.home.url : DshLink.session(sessionId).url }
+     }
+ }
+ 
+diff --git a/app/Shared/DshLink.swift b/app/Shared/DshLink.swift
+index e23c3c1895971434dec5818b9335683d231af84c..fe9ec59cd5f76c3d92d52fd12b5061c56e997646 100644
+--- a/app/Shared/DshLink.swift
++++ b/app/Shared/DshLink.swift
+@@ -4,6 +4,7 @@ import Foundation
+ /// `dsh://` links, from before the app had a scheme of its own, still open the same pages.
+ ///
+ /// - `fishpocket://session/<id>`: open that session.
++/// - `fishpocket://home`: open the conversation home without requiring a session.
+ /// - `fishpocket://new`: a new conversation, focused; `workspace`, `preset` and `draft` are
+ ///   optional query items. A draft is placed in the composer, never sent.
+ /// - `fishpocket://voice-task?task=…`: a Siri task, opened in a new conversation and sent at once.
+@@ -14,6 +15,7 @@ import Foundation
+ /// - `fishpocket://balance`: the page with the balance of the account in use (Shortcuts).
+ /// - `fishpocket://call`: the voice call on now, full screen (its Live Activity opens it).
+ enum DshLink: Hashable {
++    case home
+     case session(String)
+     case new(workspace: String? = nil, preset: String? = nil, draft: String? = nil)
+     case voiceTask(String)
+@@ -43,6 +45,8 @@ enum DshLink: Hashable {
+             items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
+         }
+         switch host {
++        case "home":
++            self = .home
+         case "session":
+             guard let id = url.pathComponents.dropFirst().first, !id.isEmpty else { return nil }
+             self = .session(id)
+@@ -75,6 +79,8 @@ enum DshLink: Hashable {
+         var components = URLComponents()
+         components.scheme = Self.scheme
+         switch self {
++        case .home:
++            components.host = "home"
+         case .session(let id):
+             components.host = "session"
+             components.path = "/" + id
+diff --git a/app/Shared/Localizable.xcstrings b/app/Shared/Localizable.xcstrings
+index e7be1e8614fa4aa0fd483c2bcbfc9f9b501060c6..376e0865442eea65de8eb03f3355f9cf7ee9ecd5 100644
+--- a/app/Shared/Localizable.xcstrings
++++ b/app/Shared/Localizable.xcstrings
+@@ -1,6 +1,27 @@
+ {
+   "sourceLanguage" : "zh-Hans",
+   "strings" : {
++    "待命" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Ready" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "En espera" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "待機" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "대기" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "待命" } }
++    } },
++    "点击打开大肥鱼" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Tap to open Da Fei Yu" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Toca para abrir Da Fei Yu" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "タップして大肥魚を開く" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "탭하여 대비어 열기" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "點一下開啟大肥魚" } }
++    } },
++    "灵动岛快捷入口" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island Shortcut" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Acceso directo de Dynamic Island" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island ショートカット" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island 바로가기" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "動態島快捷入口" } }
++    } },
++    "显示灵动岛快捷入口" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Show Dynamic Island Shortcut" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Mostrar acceso en Dynamic Island" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island ショートカットを表示" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island 바로가기 표시" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "顯示動態島快捷入口" } }
++    } },
++    "快捷入口已显示在灵动岛" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Shortcut shown in Dynamic Island" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Acceso mostrado en Dynamic Island" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island にショートカットを表示しました" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "Dynamic Island에 바로가기를 표시했습니다" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "快捷入口已顯示在動態島" } }
++    } },
++    "没有任务时，灵动岛显示大肥鱼待命入口，点击直接回到首页；有任务时会显示真实进度并进入对应会话。强制结束 App 后 iOS 不保证通知 App，系统可能短暂保留最后一张卡片；再次启动会自动清理。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "With no task, Dynamic Island is a ready shortcut that opens the home screen. During a task it shows real progress and opens that conversation. iOS may briefly retain the last card after a force quit because termination notification is not guaranteed; the next launch clears it." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Sin tareas, Dynamic Island muestra un acceso en espera que abre el inicio. Durante una tarea muestra el progreso real y abre esa conversación. iOS puede conservar brevemente la última tarjeta tras forzar el cierre; el próximo inicio la limpia." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクがない時はホームを開く待機ショートカットを表示し、実行中は進捗と該当会話を表示します。強制終了は iOS から通知されない場合があるため最後のカードが一時的に残ることがありますが、次回起動時に消去します。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "작업이 없으면 홈을 여는 대기 바로가기를 표시하고, 작업 중에는 실제 진행 상황과 해당 대화를 표시합니다. 강제 종료 알림이 보장되지 않아 마지막 카드가 잠시 남을 수 있으며 다음 실행 때 정리됩니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "沒有任務時，動態島顯示大肥魚待命入口，點一下直接回到首頁；有任務時會顯示真實進度並進入對應會話。強制結束 App 後 iOS 不保證通知 App，系統可能短暫保留最後一張卡片；再次啟動會自動清理。" } }
++    } },
++    "如果显示失败，请到“设置 → 大肥鱼 → 实时活动”开启权限。结束全部实时活动也会关闭待命快捷入口；需要时可再次打开。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "If it does not appear, enable Live Activities in Settings → Da Fei Yu. Ending all Live Activities also turns off the ready shortcut; you can show it again anytime." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Si no aparece, activa Actividades en directo en Ajustes → Da Fei Yu. Finalizar todas también desactiva el acceso en espera; puedes volver a mostrarlo cuando quieras." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "表示されない場合は「設定 → 大肥魚 → ライブアクティビティ」を有効にしてください。すべて終了すると待機ショートカットもオフになりますが、いつでも再表示できます。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "표시되지 않으면 설정 → 대비어 → 실시간 현황을 켜세요. 모두 종료하면 대기 바로가기도 꺼지며 언제든 다시 표시할 수 있습니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "如果顯示失敗，請到「設定 → 大肥魚 → 即時動態」開啟權限。結束全部即時動態也會關閉待命快捷入口；需要時可再次開啟。" } }
++    } },
+     "后台运行可见状态" : { "localizations" : {
+       "en" : { "stringUnit" : { "state" : "translated", "value" : "Visible Background Status" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Estado visible en segundo plano" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "バックグラウンド状態を表示" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "백그라운드 상태 표시" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "可見的背景執行狀態" } }
+     } },
+diff --git a/app/project.yml b/app/project.yml
+index 01746042463451c6341c15cd6aa8f0fe22907924..0f0f79dd908930b3bd40dea3088c6aedd207a8d2 100644
+--- a/app/project.yml
++++ b/app/project.yml
+@@ -26,8 +26,8 @@ settings:
+     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
+     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
+     # App Store and GitHub releases do bump it, or the update check never sees them.
+-    MARKETING_VERSION: "1.4.1"
+-    CURRENT_PROJECT_VERSION: "17"
++    MARKETING_VERSION: "1.4.2"
++    CURRENT_PROJECT_VERSION: "18"
+     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
+     SWIFT_EMIT_LOC_STRINGS: YES
+     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+
