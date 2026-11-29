@@ -1,0 +1,208 @@
+diff --git a/app/DshIOS/AppShortcuts.swift b/app/DshIOS/AppShortcuts.swift
+index 0b0a033..130b262 100644
+--- a/app/DshIOS/AppShortcuts.swift
++++ b/app/DshIOS/AppShortcuts.swift
+@@ -7,6 +7,26 @@ import AppIntents
+ /// without a web page on the way (添加到主屏幕 → 快捷指令, `AddToHomeScreenSheet`).
+ struct DshShortcuts: AppShortcutsProvider {
+     static var appShortcuts: [AppShortcut] {
++        // Keep the voice task first: it is the primary Siri entry for the Da Fei Yu build.
++        // The deliberately varied seed phrases also give iOS 17+ flexible matching useful
++        // semantic coverage instead of teaching it only one rigid sentence pattern.
++        AppShortcut(
++            intent: RunVoiceTaskIntent(),
++            phrases: [
++                "用 \(.applicationName) 执行任务",
++                "让 \(.applicationName) 执行任务",
++                "请 \(.applicationName) 帮我处理事情",
++                "叫 \(.applicationName) 帮我办件事",
++                "把任务交给 \(.applicationName)",
++                "用 \(.applicationName) 帮我处理任务",
++                "让 \(.applicationName) 帮我",
++                "启动 \(.applicationName) 语音助手",
++                "呼叫 \(.applicationName) 执行任务",
++                "让 \(.applicationName) 开始工作",
++            ],
++            shortTitle: "执行语音任务",
++            systemImageName: "waveform.and.mic"
++        )
+         AppShortcut(
+             intent: NewConversationIntent(),
+             phrases: [
+@@ -54,15 +74,6 @@ struct DshShortcuts: AppShortcutsProvider {
+             shortTitle: "查看余额",
+             systemImageName: "creditcard"
+         )
+-        AppShortcut(
+-            intent: RunVoiceTaskIntent(),
+-            phrases: [
+-                "用 \(.applicationName) 执行任务",
+-                "呼叫 \(.applicationName) 执行任务",
+-            ],
+-            shortTitle: "执行语音任务",
+-            systemImageName: "waveform.and.mic"
+-        )
+         AppShortcut(
+             intent: CreateSiriReminderIntent(),
+             phrases: ["用 \(.applicationName) 新建提醒"],
+diff --git a/app/DshIOS/AppShortcuts.xcstrings b/app/DshIOS/AppShortcuts.xcstrings
+index a81eb6f..064a113 100644
+--- a/app/DshIOS/AppShortcuts.xcstrings
++++ b/app/DshIOS/AppShortcuts.xcstrings
+@@ -1,6 +1,15 @@
+ {
+   "sourceLanguage" : "zh-Hans",
+   "strings" : {
++    "把任务交给 ${applicationName}" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Give the task to ${applicationName}" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Encarga la tarea a ${applicationName}" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "タスクを ${applicationName} に任せる" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "작업을 ${applicationName}에게 맡기기" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "把任務交給 ${applicationName}" } }
++      }
++    },
+     "呼叫 ${applicationName} 执行任务" : {
+       "localizations" : {
+         "en" : {
+@@ -35,6 +44,60 @@
+         }
+       }
+     },
++    "叫 ${applicationName} 帮我办件事" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Have ${applicationName} do something for me" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Dile a ${applicationName} que haga algo por mí" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName} に用事を頼む" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName}에게 일을 부탁하기" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "叫 ${applicationName} 幫我辦件事" } }
++      }
++    },
++    "启动 ${applicationName} 语音助手" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Start the ${applicationName} voice assistant" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Inicia el asistente de voz de ${applicationName}" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName} の音声アシスタントを起動" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName} 음성 도우미 시작" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "啟動 ${applicationName} 語音助理" } }
++      }
++    },
++    "请 ${applicationName} 帮我处理事情" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Ask ${applicationName} to help me handle something" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Pide a ${applicationName} que me ayude con algo" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName} に用事の処理を頼む" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName}에게 일 처리를 부탁하기" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "請 ${applicationName} 幫我處理事情" } }
++      }
++    },
++    "让 ${applicationName} 帮我" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Ask ${applicationName} to help me" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Pide ayuda a ${applicationName}" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName} に手伝ってもらう" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName}에게 도움 요청" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "讓 ${applicationName} 幫我" } }
++      }
++    },
++    "让 ${applicationName} 开始工作" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Have ${applicationName} start working" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Haz que ${applicationName} empiece a trabajar" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName} に作業を始めてもらう" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName} 작업 시작" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "讓 ${applicationName} 開始工作" } }
++      }
++    },
++    "让 ${applicationName} 执行任务" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Ask ${applicationName} to run a task" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Deja que ${applicationName} ejecute una tarea" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName} にタスクを実行してもらう" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName}에게 작업 실행 요청" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "讓 ${applicationName} 執行任務" } }
++      }
++    },
+     "用 ${applicationName} 执行任务" : {
+       "localizations" : {
+         "en" : {
+@@ -69,6 +132,15 @@
+         }
+       }
+     },
++    "用 ${applicationName} 帮我处理任务" : {
++      "localizations" : {
++        "en" : { "stringUnit" : { "state" : "translated", "value" : "Use ${applicationName} to handle my task" } },
++        "es" : { "stringUnit" : { "state" : "translated", "value" : "Usa ${applicationName} para gestionar mi tarea" } },
++        "ja" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName} でタスクを処理" } },
++        "ko" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName}으로 작업 처리" } },
++        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用 ${applicationName} 幫我處理任務" } }
++      }
++    },
+     "用 ${applicationName} 新建提醒" : {
+       "localizations" : {
+         "en" : {
+diff --git a/app/project.yml b/app/project.yml
+index 0f0f79d..34de53e 100644
+--- a/app/project.yml
++++ b/app/project.yml
+@@ -26,8 +26,11 @@ settings:
+     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
+     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
+     # App Store and GitHub releases do bump it, or the update check never sees them.
+-    MARKETING_VERSION: "1.4.2"
+-    CURRENT_PROJECT_VERSION: "18"
++    MARKETING_VERSION: "1.4.3"
++    CURRENT_PROJECT_VERSION: "19"
++    # Generate the iOS 17+ semantic index that lets Siri match natural variations
++    # of the App Shortcut phrases instead of requiring an exact sentence.
++    APP_SHORTCUTS_ENABLE_FLEXIBLE_MATCHING: YES
+     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
+     SWIFT_EMIT_LOC_STRINGS: YES
+     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+diff --git a/app/DshIOS/Core/WhatsNew.swift b/app/DshIOS/Core/WhatsNew.swift
+index a7bcdb3..d23d656 100644
+--- a/app/DshIOS/Core/WhatsNew.swift
++++ b/app/DshIOS/Core/WhatsNew.swift
+@@ -47,6 +47,11 @@ enum WhatsNew {
+     /// Newest first. Until the app reaches an entry's version (and build, when it names one),
+     /// the entry is not shown. Entries of one version are shown together, newest first.
+     static let releases: [Release] = [
++        Release(version: "1.4.3", features: [
++            Feature(symbol: "waveform.and.mic",
++                    title: "Siri 自然语言唤起",
++                    detail: "对 Siri 说「让大肥鱼帮我」「把任务交给大肥鱼」等自然说法也能唤起语音任务，不再局限于固定句式。"),
++        ]),
+         Release(version: "1.4.1", features: [
+             Feature(symbol: "arrow.triangle.2.circlepath",
+                     title: "后台运行可见状态",
+diff --git a/app/Shared/Localizable.xcstrings b/app/Shared/Localizable.xcstrings
+index 376e086..c0ffbba 100644
+--- a/app/Shared/Localizable.xcstrings
++++ b/app/Shared/Localizable.xcstrings
+@@ -1,6 +1,12 @@
+ {
+   "sourceLanguage" : "zh-Hans",
+   "strings" : {
++    "Siri 自然语言唤起" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Natural Siri Invocations" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Invocaciones naturales con Siri" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "自然な言い方で Siri から起動" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "자연스러운 Siri 호출" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用自然語句喚起 Siri" } }
++    } },
++    "对 Siri 说「让大肥鱼帮我」「把任务交给大肥鱼」等自然说法也能唤起语音任务，不再局限于固定句式。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Say things like “Ask Da Fei Yu to help me” or “Give the task to Da Fei Yu” to start a voice task without memorizing one fixed phrase." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Di frases como «Pide ayuda a Da Fei Yu» o «Encarga la tarea a Da Fei Yu» para iniciar una tarea de voz sin memorizar una frase fija." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "「大肥魚に手伝ってもらう」「タスクを大肥魚に任せる」など自然な言い方で音声タスクを起動でき、決まった言い回しを覚える必要がありません。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "“대비어에게 도와 달라고 해” 또는 “작업을 대비어에게 맡겨”처럼 자연스럽게 말해 음성 작업을 시작할 수 있어 고정 문구를 외울 필요가 없습니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "對 Siri 說「讓大肥魚幫我」「把任務交給大肥魚」等自然說法也能喚起語音任務，不再受限於固定句型。" } }
++    } },
+     "待命" : { "localizations" : {
+       "en" : { "stringUnit" : { "state" : "translated", "value" : "Ready" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "En espera" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "待機" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "대기" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "待命" } }
+     } },
+diff --git a/README.md b/README.md
+index 08be62e..e40d4d0 100644
+--- a/README.md
++++ b/README.md
+@@ -172,6 +172,6 @@ DEVELOPMENT_TEAM=<你的团队 ID> scripts/run-device.sh
+ 
+ ### 大肥鱼 Siri 语音任务测试版
+ 
+-如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。v1.4.2 会同时生成 `*-hybrid-island-*-resignable.ipa` 和 `*-hybrid-noisland-*-resignable.ipa`，版本管理沿用 `01_iPhone安装包`。桌面显示名是「大肥鱼」，Siri 指令「用大肥鱼执行任务」会先收集口述内容，再打开 App 自动发送给本机 DSH 引擎，并在任务建立时创建灵动岛/锁屏实时活动；真实任务点灵动岛会回到对应会话，无任务的待命快捷入口则直接回到大肥鱼首页，不再创建虚拟会话。完成后可按「设置 → 朗读」自动念出结果。设置里的「后台运行大肥鱼」控制离开前台后的静音保活，并显示真实运行状态。任务优先使用无需接管屏幕的本机能力，确需点按其他 App 时只启动一次 iCTRL，等待 `/whoami` 真正就绪后才继续，并在完成或返回等待用户时请求停止；iOS 自己显示的 Automation Running 提示不能由 App 隐藏。
++如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。v1.4.3 会同时生成 `*-hybrid-island-*-resignable.ipa` 和 `*-hybrid-noisland-*-resignable.ipa`，版本管理沿用 `01_iPhone安装包`。桌面显示名是「大肥鱼」；除了「用大肥鱼执行任务」，也可以说「让大肥鱼帮我」「把任务交给大肥鱼」「叫大肥鱼帮我办件事」等自然说法。Siri 会先收集口述内容，再打开 App 自动发送给本机 DSH 引擎，并在任务建立时创建灵动岛/锁屏实时活动；真实任务点灵动岛会回到对应会话，无任务的待命快捷入口则直接回到大肥鱼首页，不再创建虚拟会话。完成后可按「设置 → 朗读」自动念出结果。设置里的「后台运行大肥鱼」控制离开前台后的静音保活，并显示真实运行状态。任务优先使用无需接管屏幕的本机能力，确需点按其他 App 时只启动一次 iCTRL，等待 `/whoami` 真正就绪后才继续，并在完成或返回等待用户时请求停止；iOS 自己显示的 Automation Running 提示不能由 App 隐藏。
+ 
+ 主版只保留 Live Activity 扩展，灵动岛显示状态、步骤和时长，锁屏卡保持最简；备用版不含扩展，用于手机签名工具不能递归签署 `.appex` 时回退。两版都会移除分享扩展和 Watch App、实体化 npm 符号链接；主版按 Framework → Live Activity 扩展 → 主 App 的嵌套顺序写入并严格校验 4KB 代码页临时签名，备用版在移除扩展后重新封印主 App。签名工具仍须用同一证书替换所有临时签名，并为主 App（以及主版扩展）嵌入匹配的描述文件。它们本身不是可直接安装的 Apple 正式签名包。
+
