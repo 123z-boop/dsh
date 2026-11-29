@@ -4,11 +4,11 @@
 
 ## 当前版本
 
-v1.4.1 使用 Apple 官方支持的 **Siri + App Intents + ActivityKit** 流程：
+v1.4.2 使用 Apple 官方支持的 **Siri + App Intents + ActivityKit** 流程：
 
 - 对 Siri 说“用大肥鱼执行任务”，Siri 收集口述内容后打开新会话并立即发送；
-- 语音任务在前台立即建立 Live Activity，点灵动岛直接返回对应会话；
-- 设置内可测试灵动岛、查看 ActivityKit 错误并结束残留活动；
+- 语音任务在前台立即建立 Live Activity；真实任务点灵动岛返回对应会话，无任务待命入口直接返回首页；
+- 设置内可显示独立的灵动岛快捷入口、查看 ActivityKit 错误并结束残留活动；
 - “后台运行大肥鱼”可开关静音保活并显示前台、后台、打断或失败状态；
 - 原生能力直接执行；需要点按其他 App 时只启动一次 iCTRL，等待真实 `/whoami` 就绪后才继续，并在结束后请求停止；
 - DeepSeek 完成任务后自动朗读最终结果；
@@ -21,6 +21,7 @@ v1.4.1 使用 Apple 官方支持的 **Siri + App Intents + ActivityKit** 流程�
 - `fish-pocket.patch`：v1.2.4 基础功能和可重签名导入包流程。
 - `voice-task-v1.3.0.patch`：中文“大肥鱼”Siri 语音任务、自动发送与自动朗读基础功能。
 - `voice-task-v1.4.0.patch`：即时 Live Activity、原生能力优先与 iCTRL 自动启停。\n- `voice-task-v1.4.1.patch`：删除无效半屏入口、iCTRL 真实就绪状态机、可观测后台保活与灵动岛诊断。
+- `voice-task-v1.4.2.patch`：无任务待命灵动岛入口、首页深链与终止时尽力清理残留活动。
 - `.github/workflows/build-fish-pocket-ipa.yml`：macOS/iPhoneOS ARM64 构建流程。
 - `ipa-delivery-cert.pem`：仅用于加密临时下载地址的公钥证书，不包含私钥。
 
@@ -31,6 +32,6 @@ v1.4.1 使用 Apple 官方支持的 **Siri + App Intents + ActivityKit** 流程�
 1. 打开仓库的 **Actions** 页面。
 2. 选择 **Build Fish Pocket iPhone IPA**。
 3. 点击 **Run workflow**。
-4. 构建成功后，从 Actions Artifact 或仓库草稿 Release 下载 `DaFeiYuVoice-v1.4.1-*-hybrid-*-resignable.ipa`。
+4. 构建成功后，从 Actions Artifact 或仓库草稿 Release 下载 `DaFeiYuVoice-v1.4.2-*-hybrid-*-resignable.ipa`。
 
 构建会同时输出两版：`hybrid-island` 主版只保留 Live Activity 扩展，按 Framework → Live Activity 扩展 → 主 App 的顺序写入并严格校验 4KB 可替换 ad-hoc 临时签名；`hybrid-noisland` 备用版不含扩展，用于手机签名工具无法递归签署 `.appex` 时回退。两版均移除分享扩展和 Watch App，并实体化全部符号链接。它们不包含 Apple 正式签名；签名工具仍须替换全部临时代码签名并嵌入匹配描述文件。
