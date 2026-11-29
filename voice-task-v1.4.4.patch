@@ -1,0 +1,411 @@
+diff --git a/README.md b/README.md
+index e40d4d0..3a2714f 100644
+--- a/README.md
++++ b/README.md
+@@ -91,6 +91,7 @@
+ - **工作台：** 终端、文件预览、内置浏览器和改动查看都放在一个面板里。内置浏览器支持多标签页，智能体也能直接操作网页：点按、输入、截图、带登录态请求、上传下载文件。
+ - **语音输入和朗读：** 按住输入栏说话，松手转成文字发出去，识别可以用 DeepSeek 或火山引擎；回复可以用 DeepSeek 语音朗读，女声男声可选。都用你自己的 API Key。
+ - **iOS 专属体验：** 灵动岛和锁屏 Live Activity，主屏幕和锁屏小组件，控制中心按钮，Siri 和快捷指令，从微信等 App 分享进新对话、Bot 或群聊，把几轮对话分享成一张长图（密钥自动打码），切到后台任务也能继续。
++- **后台闲置自动关闭：** 后台保活可选 15/30 分钟或 1/2/4 小时的闲置时长，任务运行时不计时，任务完成后才重新开始倒计时；到时同时停止后台与灵动岛。
+ - **iPad 和 iPhone Duo 适配：** 系统的自适应 Tab（顶部 Tab 栏或侧边栏）、会话列表和对话并排、右侧工作台、多窗口、拖放文件，外接键盘支持常用快捷键。iPhone Duo 合上用外屏、展开铺满内屏，会话不中断。
+ - **更私密：** 会话和工作区留在设备上。
+ 
+diff --git a/app/DshIOS/BackgroundKeeper.swift b/app/DshIOS/BackgroundKeeper.swift
+index f598fa7..e197ac9 100644
+--- a/app/DshIOS/BackgroundKeeper.swift
++++ b/app/DshIOS/BackgroundKeeper.swift
+@@ -4,6 +4,33 @@ import Observation
+ import SwiftUI
+ import UIKit
+ 
++/// How long an idle app may keep its engine alive after it moves off screen or
++/// finishes its latest background task. A running task or voice call never
++/// consumes this allowance.
++enum BackgroundIdleLimit: Int, CaseIterable, Identifiable {
++    case fifteenMinutes = 900
++    case thirtyMinutes = 1_800
++    case oneHour = 3_600
++    case twoHours = 7_200
++    case fourHours = 14_400
++    case always = 0
++
++    static let defaultValue = BackgroundIdleLimit.thirtyMinutes
++    var id: Int { rawValue }
++    var seconds: TimeInterval? { self == .always ? nil : TimeInterval(rawValue) }
++
++    var title: String {
++        switch self {
++        case .fifteenMinutes: String(localized: "15 分钟")
++        case .thirtyMinutes: String(localized: "30 分钟")
++        case .oneHour: String(localized: "1 小时")
++        case .twoHours: String(localized: "2 小时")
++        case .fourHours: String(localized: "4 小时")
++        case .always: String(localized: "始终保持")
++        }
++    }
++}
++
+ /// Keeps the engine running while the app is off screen. iOS suspends the whole
+ /// process shortly after the app leaves the screen, and with it Node: agent
+ /// turns, automations and dev servers all freeze until the app comes back.
+@@ -22,17 +49,24 @@ import UIKit
+ final class BackgroundKeeper {
+     static let shared = BackgroundKeeper()
+     static let enabledKey = "backgroundKeepAlive"
++    static let idleLimitKey = "backgroundIdleLimit"
+     static let continuedKey = "continuedProcessing"
+     /// Matches `BGTaskSchedulerPermittedIdentifiers` in project.yml.
+     private static let taskPrefix = (Bundle.main.bundleIdentifier ?? "com.wsw.dsh-ios") + ".task"
+ 
+     /// Silent audio.
+     var enabled: Bool { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true }
++    var idleLimit: BackgroundIdleLimit {
++        guard let stored = UserDefaults.standard.object(forKey: Self.idleLimitKey) as? Int else {
++            return .defaultValue
++        }
++        return BackgroundIdleLimit(rawValue: stored) ?? .defaultValue
++    }
+     /// On systems that provide continued processing, the master background switch owns it too.
+     var continuedEnabled: Bool { enabled }
+ 
+     enum RunState: Equatable {
+-        case foreground, disabled, starting, active, interrupted, failed(String)
++        case foreground, disabled, starting, active, idleExpired, interrupted, failed(String)
+     }
+ 
+     private(set) var runState: RunState = .foreground
+@@ -43,6 +77,7 @@ final class BackgroundKeeper {
+         case .disabled: String(localized: "已停用")
+         case .starting: String(localized: "正在启动…")
+         case .active: String(localized: "后台保活中")
++        case .idleExpired: String(localized: "已按闲置时长停止")
+         case .interrupted: String(localized: "音频被打断，正在恢复…")
+         case .failed(let message): String(localized: "启动失败") + "：" + message
+         }
+@@ -58,6 +93,8 @@ final class BackgroundKeeper {
+     private var refresh: (() async -> Void)?
+     private var grace: UIBackgroundTaskIdentifier = .invalid
+     private var pollTask: Task<Void, Never>?
++    /// Cancelled whenever work starts; restarted for a full interval when work finishes.
++    private var idleTask: Task<Void, Never>?
+     /// The live `BGContinuedProcessingTask` (typed loosely: the deployment target is iOS 17).
+     private var continued: AnyObject?
+     private var submitted: String?
+@@ -83,12 +120,22 @@ final class BackgroundKeeper {
+     /// The titles of running sessions, after every session-list refresh. Each
+     /// refresh follows engine activity, so while busy it also counts as progress.
+     func update(running titles: [String]) {
++        let wasRunning = !running.isEmpty
+         running = titles
+         if titles.isEmpty {
+             finishContinued()
+             if inBackground && !enabled { endGrace() }
++            // The idle allowance begins when the latest task finishes. Repeated
++            // idle refreshes must not move the deadline further into the future.
++            if inBackground && wasRunning { scheduleIdleExpiration() }
+             return
+         }
++        idleTask?.cancel()
++        idleTask = nil
++        if inBackground && enabled && !callActive && runState == .idleExpired {
++            startAudio()
++            poll()
++        }
+         if leaving { startContinued() }
+         tick()
+     }
+@@ -102,7 +149,12 @@ final class BackgroundKeeper {
+             runState = enabled ? .foreground : .disabled
+             return
+         }
+-        if enabled && !callActive { startAudio() } else {
++        if enabled && !callActive {
++            startAudio()
++            scheduleIdleExpiration()
++        } else {
++            idleTask?.cancel()
++            idleTask = nil
+             audio.stop()
+             runState = enabled ? .interrupted : .disabled
+         }
+@@ -114,9 +166,14 @@ final class BackgroundKeeper {
+         callActive = active
+         guard inBackground else { return }
+         if active {
++            idleTask?.cancel()
++            idleTask = nil
+             audio.stop()
+             runState = .interrupted
+-        } else if enabled { startAudio() }
++        } else if enabled {
++            startAudio()
++            scheduleIdleExpiration()
++        }
+     }
+ 
+     func scenePhaseChanged(to phase: ScenePhase) {
+@@ -125,6 +182,8 @@ final class BackgroundKeeper {
+             leaving = false
+             inBackground = false
+             pollTask?.cancel()
++            idleTask?.cancel()
++            idleTask = nil
+             audio.stop()
+             runState = enabled ? .foreground : .disabled
+             endGrace()
+@@ -133,7 +192,10 @@ final class BackgroundKeeper {
+             guard !inBackground else { return }
+             inBackground = true
+             beginGrace()
+-            if enabled && !callActive { startAudio() }
++            if enabled && !callActive {
++                startAudio()
++                scheduleIdleExpiration()
++            }
+             else { runState = enabled ? .interrupted : .disabled }
+             poll()
+         default:
+@@ -160,6 +222,40 @@ final class BackgroundKeeper {
+         }
+     }
+ 
++    // MARK: Idle expiration
++
++    /// Starts a fresh idle allowance only when there is no task or call. A task
++    /// cancels it in `update(running:)`; its transition back to idle starts a new
++    /// full allowance from the exact completion refresh.
++    private func scheduleIdleExpiration() {
++        idleTask?.cancel()
++        idleTask = nil
++        guard inBackground, enabled, !callActive, running.isEmpty,
++              let seconds = idleLimit.seconds else { return }
++        idleTask = Task { [weak self] in
++            try? await Task.sleep(for: .seconds(seconds))
++            guard !Task.isCancelled, let self else { return }
++            // Close a race with a turn that began just before the deadline but
++            // has not reached the cached session projection yet.
++            await self.refresh?()
++            guard !Task.isCancelled, self.inBackground, self.enabled,
++                  !self.callActive, self.running.isEmpty else { return }
++            self.expireIdleBackground()
++        }
++    }
++
++    private func expireIdleBackground() {
++        idleTask = nil
++        pollTask?.cancel()
++        pollTask = nil
++        audio.stop()
++        endGrace()
++        runState = .idleExpired
++        // Close both the Dynamic Island and its lock-screen card for this idle
++        // cycle. Returning to the app may create them again for the next cycle.
++        LiveActivityController.shared.backgroundKeepAliveExpired()
++    }
++
+     // MARK: Grace period
+ 
+     private func beginGrace() {
+diff --git a/app/DshIOS/Core/WhatsNew.swift b/app/DshIOS/Core/WhatsNew.swift
+index d23d656..9af6747 100644
+--- a/app/DshIOS/Core/WhatsNew.swift
++++ b/app/DshIOS/Core/WhatsNew.swift
+@@ -47,6 +47,11 @@ enum WhatsNew {
+     /// Newest first. Until the app reaches an entry's version (and build, when it names one),
+     /// the entry is not shown. Entries of one version are shown together, newest first.
+     static let releases: [Release] = [
++        Release(version: "1.4.4", features: [
++            Feature(symbol: "timer",
++                    title: "后台闲置自动关闭",
++                    detail: "可选择 15 分钟、30 分钟或 1–4 小时的后台闲置时长。任务运行时不计时，完成后重新计时；到时同时停止后台和灵动岛。"),
++        ]),
+         Release(version: "1.4.3", features: [
+             Feature(symbol: "waveform.and.mic",
+                     title: "Siri 自然语言唤起",
+diff --git a/app/DshIOS/LiveActivityController.swift b/app/DshIOS/LiveActivityController.swift
+index fc9c78e..2e525d2 100644
+--- a/app/DshIOS/LiveActivityController.swift
++++ b/app/DshIOS/LiveActivityController.swift
+@@ -49,6 +49,9 @@ final class LiveActivityController {
+     private(set) var lastError: String?
+     /// A session-free Live Activity the user explicitly keeps as a shortcut back to the app.
+     private var launcherEnabled = UserDefaults.standard.bool(forKey: launcherKey)
++    /// The idle background allowance ended. Keep the user's preference, but do
++    /// not recreate the launcher until the app becomes active again.
++    private var launcherPaused = false
+     /// ActivityKit budgets updates: a turn of dozens of tool calls must not send one per call.
+     private static let stepInterval: TimeInterval = 1.5
+ 
+@@ -78,6 +81,7 @@ final class LiveActivityController {
+     func scenePhaseChanged(to phase: ScenePhase) {
+         onScreen = phase == .active
+         if onScreen {
++            launcherPaused = false
+             dismissFinished()
+             apply(wanted)
+         } else if wanted != nil, activity?.activityState != .active {
+@@ -133,6 +137,7 @@ final class LiveActivityController {
+             return .failure(error)
+         }
+         launcherEnabled = true
++        launcherPaused = false
+         UserDefaults.standard.set(true, forKey: Self.launcherKey)
+         let state = launcherState()
+         do {
+@@ -154,6 +159,7 @@ final class LiveActivityController {
+ 
+     func endAllActivities() {
+         launcherEnabled = false
++        launcherPaused = false
+         UserDefaults.standard.set(false, forKey: Self.launcherKey)
+         pendingFinish?.cancel()
+         pendingFinish = nil
+@@ -171,6 +177,26 @@ final class LiveActivityController {
+         }
+     }
+ 
++    /// End the current island/lock-screen card when the background engine's idle
++    /// allowance expires, without turning off the user's launcher setting.
++    func backgroundKeepAliveExpired() {
++        launcherPaused = true
++        pendingFinish?.cancel()
++        pendingFinish = nil
++        pendingStart?.cancel()
++        pendingStart = nil
++        pendingStep?.cancel()
++        pendingStep = nil
++        activity = nil
++        finished = nil
++        last = nil
++        wanted = nil
++        immediateSessions.removeAll()
++        for item in Activity<DshActivityAttributes>.activities {
++            Task { await item.end(nil, dismissalPolicy: .immediate) }
++        }
++    }
++
+     /// Best-effort cleanup when UIKit reports termination. iOS does not guarantee this callback
+     /// for an already suspended app removed from the app switcher, so stale activities are also
+     /// cleared on the next launch.
+@@ -224,7 +250,7 @@ final class LiveActivityController {
+     }
+ 
+     private func apply(_ incoming: State?, allowLauncher: Bool = true) {
+-        let next = incoming ?? (allowLauncher && launcherEnabled ? launcherState() : nil)
++        let next = incoming ?? (allowLauncher && launcherEnabled && !launcherPaused ? launcherState() : nil)
+         wanted = next
+         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+             NSLog("[live-activity] disabled in Settings")
+diff --git a/app/DshIOS/Views/SettingsView.swift b/app/DshIOS/Views/SettingsView.swift
+index f83977b..fab2847 100644
+--- a/app/DshIOS/Views/SettingsView.swift
++++ b/app/DshIOS/Views/SettingsView.swift
+@@ -58,6 +58,7 @@ private struct SettingsList: View {
+     @State private var catalogDefaultPermission = ""
+     @State private var confirmingFullAccess = false
+     @AppStorage(BackgroundKeeper.enabledKey) private var keepAlive = true
++    @AppStorage(BackgroundKeeper.idleLimitKey) private var idleLimit = BackgroundIdleLimit.defaultValue.rawValue
+     @State private var backgroundKeeper = BackgroundKeeper.shared
+     @State private var confirmingKeepAliveOff = false
+     @State private var languageChoice = AppLanguage.chosen ?? "system"
+@@ -153,6 +154,14 @@ private struct SettingsList: View {
+                 })) {
+                     Label("后台运行大肥鱼", systemImage: "arrow.triangle.2.circlepath")
+                 }
++                if keepAlive {
++                    Picker("闲置后自动关闭", selection: $idleLimit) {
++                        ForEach(BackgroundIdleLimit.allCases) { limit in
++                            Text(limit.title).tag(limit.rawValue)
++                        }
++                    }
++                    .pickerValueTint()
++                }
+                 LabeledContent("当前状态", value: backgroundKeeper.statusSummary)
+                 NavigationLink { LiveActivityDiagnosticsPage() } label: {
+                     Label("灵动岛与锁屏", systemImage: "waveform.path.ecg")
+@@ -163,6 +172,7 @@ private struct SettingsList: View {
+                 Text(backgroundFooter)
+             }
+             .onChange(of: keepAlive) { BackgroundKeeper.shared.settingsChanged() }
++            .onChange(of: idleLimit) { BackgroundKeeper.shared.settingsChanged() }
+             .alert("关闭后台运行？", isPresented: $confirmingKeepAliveOff) {
+                 Button("取消", role: .cancel) {}
+                 Button("关闭", role: .destructive) { keepAlive = false }
+@@ -301,9 +311,11 @@ private struct SettingsList: View {
+ 
+     private var backgroundFooter: String {
+         guard keepAlive else { return String(localized: "离开 App 后，\(turnsOffScreen)，之后引擎可能被系统暂停。") }
+-        return continuesTurns
+-            ? String(localized: "离开 App 后保持引擎运行，任务、自动化和开发服务器都不停，会多耗一些电。音频被来电等打断时，系统长任务仍可继续。")
+-            : String(localized: "离开 App 后用无声音频保持引擎运行，任务、自动化和开发服务器会继续；iOS 仍可能在内存紧张时暂停或终止 App。")
++        let limit = BackgroundIdleLimit(rawValue: idleLimit) ?? .defaultValue
++        if limit == .always {
++            return String(localized: "离开 App 后持续保持引擎运行，会增加耗电；iOS 仍可能在内存紧张时暂停或终止 App。")
++        }
++        return String(localized: "后台没有任务时，闲置 \(limit.title) 后自动停止后台并关闭灵动岛。任务运行期间不计时，每次任务完成后重新开始计时。")
+     }
+ 
+     private func load() async {
+diff --git a/app/Shared/Localizable.xcstrings b/app/Shared/Localizable.xcstrings
+index c0ffbba..7685dad 100644
+--- a/app/Shared/Localizable.xcstrings
++++ b/app/Shared/Localizable.xcstrings
+@@ -1,6 +1,42 @@
+ {
+   "sourceLanguage" : "zh-Hans",
+   "strings" : {
++    "15 分钟" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "15 minutes" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "15 minutos" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "15分" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "15분" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "15 分鐘" } }
++    } },
++    "30 分钟" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "30 minutes" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "30 minutos" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "30分" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "30분" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "30 分鐘" } }
++    } },
++    "1 小时" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "1 hour" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "1 hora" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "1時間" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "1시간" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "1 小時" } }
++    } },
++    "2 小时" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "2 hours" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "2 horas" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "2時間" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "2시간" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "2 小時" } }
++    } },
++    "4 小时" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "4 hours" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "4 horas" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "4時間" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "4시간" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "4 小時" } }
++    } },
++    "始终保持" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Always keep running" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Mantener siempre activo" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "常に維持" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "항상 유지" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "始終保持" } }
++    } },
++    "闲置后自动关闭" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Stop after idle" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Detener tras inactividad" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "アイドル後に自動停止" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "유휴 후 자동 종료" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "閒置後自動關閉" } }
++    } },
++    "已按闲置时长停止" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Stopped after idle timeout" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Detenido tras el tiempo de inactividad" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "アイドル時間により停止済み" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "유휴 시간 초과로 종료됨" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "已依閒置時間停止" } }
++    } },
++    "离开 App 后持续保持引擎运行，会增加耗电；iOS 仍可能在内存紧张时暂停或终止 App。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "The engine keeps running after you leave the app, which uses more power. iOS may still suspend or terminate the app when memory is low." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "El motor sigue activo al salir de la app, lo que consume más batería. iOS aún puede suspender o cerrar la app si falta memoria." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "App を離れてもエンジンを常時維持するため、電池消費が増えます。メモリ不足時は iOS が App を一時停止または終了する場合があります。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "App을 나간 후에도 엔진이 계속 실행되어 배터리를 더 사용합니다. 메모리가 부족하면 iOS가 App을 일시 중지하거나 종료할 수 있습니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "離開 App 後持續保持引擎運作，會增加耗電；iOS 仍可能在記憶體不足時暫停或終止 App。" } }
++    } },
++    "后台没有任务时，闲置 %@ 后自动停止后台并关闭灵动岛。任务运行期间不计时，每次任务完成后重新开始计时。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "When there is no background task, background running and Dynamic Island stop after %1$@ of idle time. Time is not counted while a task runs; the timer restarts after every task finishes." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Si no hay tareas en segundo plano, la ejecución y Dynamic Island se detienen tras %1$@ de inactividad. El tiempo no cuenta mientras se ejecuta una tarea; el temporizador se reinicia al finalizar cada tarea." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "バックグラウンドタスクがない場合、%1$@ アイドルが続くとバックグラウン実行と Dynamic Island を停止します。タスク実行中は計時せず、完了するたびに計時をやり直します。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "백그라운드 작업이 없을 때 %1$@ 동안 유휴 상태가 지속되면 백그라운드 실행과 Dynamic Island가 종료됩니다. 작업 중에는 시간을 세지 않고 각 작업이 끝나면 타이머를 다시 시작합니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "後台沒有任務時，閒置 %1$@ 後會自動停止後台並關閉動態島。任務執行期間不計時，每次任務完成後重新開始計時。" } }
++    } },
++    "后台闲置自动关闭" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Automatic Background Idle Stop" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Cierre automático por inactividad" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "バックグラウンの自動アイドル停止" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "백그라운드 유휴 자동 종료" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "後台閒置自動關閉" } }
++    } },
++    "可选择 15 分钟、30 分钟或 1–4 小时的后台闲置时长。任务运行时不计时，完成后重新计时；到时同时停止后台和灵动岛。" : { "localizations" : {
++      "en" : { "stringUnit" : { "state" : "translated", "value" : "Choose a background idle limit of 15 or 30 minutes, or 1–4 hours. Running tasks do not count toward the limit; it restarts when they finish, then stops both background running and Dynamic Island when time expires." } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Elige un límite de inactividad de 15 o 30 minutos, o de 1 a 4 horas. Las tareas en curso no cuentan; el tiempo se reinicia al terminar y, al vencer, se detienen el segundo plano y Dynamic Island." } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "バックグラウンのアイドル時間を15分、30分、1〜4時間から選べます。タスク実行中は計時せず、完了後にリセットし、時間切れでバックグラウン実行と Dynamic Island を停止します。" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "백그라운드 유휴 시간을 15분, 30분 또는 1–4시간으로 선택하세요. 작업 실행 중에는 시간을 세지 않고 완료 후 다시 시작하며, 시간이 끝나면 백그라운드 실행과 Dynamic Island를 모두 종료합니다." } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "可選擇 15 分鐘、30 分鐘或 1–4 小時的後台閒置時間。任務執行時不計時，完成後重新計時；時間到時同時停止後台和動態島。" } }
++    } },
+     "Siri 自然语言唤起" : { "localizations" : {
+       "en" : { "stringUnit" : { "state" : "translated", "value" : "Natural Siri Invocations" } }, "es" : { "stringUnit" : { "state" : "translated", "value" : "Invocaciones naturales con Siri" } }, "ja" : { "stringUnit" : { "state" : "translated", "value" : "自然な言い方で Siri から起動" } }, "ko" : { "stringUnit" : { "state" : "translated", "value" : "자연스러운 Siri 호출" } }, "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用自然語句喚起 Siri" } }
+     } },
+diff --git a/app/project.yml b/app/project.yml
+index 34de53e..647862b 100644
+--- a/app/project.yml
++++ b/app/project.yml
+@@ -26,8 +26,8 @@ settings:
+     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
+     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
+     # App Store and GitHub releases do bump it, or the update check never sees them.
+-    MARKETING_VERSION: "1.4.3"
+-    CURRENT_PROJECT_VERSION: "19"
++    MARKETING_VERSION: "1.4.4"
++    CURRENT_PROJECT_VERSION: "20"
+     # Generate the iOS 17+ semantic index that lets Siri match natural variations
+     # of the App Shortcut phrases instead of requiring an exact sentence.
+     APP_SHORTCUTS_ENABLE_FLEXIBLE_MATCHING: YES
+
