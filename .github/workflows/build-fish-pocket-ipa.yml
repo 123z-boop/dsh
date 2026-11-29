@@ -10,6 +10,7 @@ on:
       - voice-task-v1.4.0.patch
       - voice-task-v1.4.1.patch
       - voice-task-v1.4.2.patch
+      - voice-task-v1.4.3.patch
       - ipa-delivery-cert.pem
       - .github/workflows/build-fish-pocket-ipa.yml
 
@@ -42,7 +43,7 @@ jobs:
           path: fish-pocket
           persist-credentials: false
 
-      - name: Apply the v1.4.2 Dynamic Island launcher fixes
+      - name: Apply the v1.4.3 natural Siri phrase fixes
         working-directory: fish-pocket
         run: |
           git apply "$GITHUB_WORKSPACE/build-input/fish-pocket.patch"
@@ -50,6 +51,7 @@ jobs:
           git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.4.0.patch"
           git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.4.1.patch"
           git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.4.2.patch"
+          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.4.3.patch"
 
       - uses: actions/setup-node@v5
         with:
@@ -67,7 +69,7 @@ jobs:
       - name: Upload short-lived IPA artifact
         uses: actions/upload-artifact@v6
         with:
-          name: DaFeiYuVoice-v1.4.2-hybrid-resignable-ipa
+          name: DaFeiYuVoice-v1.4.3-hybrid-resignable-ipa
           path: fish-pocket/01_iPhone安装包/*-resignable.ipa
           compression-level: 0
           retention-days: 1
@@ -83,8 +85,8 @@ jobs:
           for ipa in "$@"; do test -f "$ipa"; done
           tag="fish-pocket-voice-ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           result="$(gh release create "$tag" "$@" --repo "$GITHUB_REPOSITORY" \
-            --draft --target "$GITHUB_SHA" --title "大肥鱼语音助手 v1.4.2 IPA" \
-            --notes "Hybrid v1.4.2 build: idle Dynamic Island launcher opens the home screen without a synthetic session, real tasks still open their conversations, and termination performs best-effort Live Activity cleanup. Includes island primary and no-island fallback IPAs.")"
+            --draft --target "$GITHUB_SHA" --title "大肥鱼语音助手 v1.4.3 IPA" \
+            --notes "Hybrid v1.4.3 build: Siri voice task is the primary App Shortcut, flexible matching is explicitly enabled, and ten semantically varied trigger phrases are localized in six languages. Includes island primary and no-island fallback IPAs.")"
           printf 'IPA_DRAFT_RELEASE=%s\n' "$result"
           for ipa in "$@"; do
             printf 'IPA_SHA256=%s\n' "$(shasum -a 256 "$ipa" | awk '{print $1}')"
