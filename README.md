@@ -10,6 +10,7 @@ v1.4.4 使用 Apple 官方支持的 **Siri + App Intents + ActivityKit** 流程�
 - 语音任务在前台立即建立 Live Activity；真实任务点灵动岛返回对应会话，无任务待命入口直接返回首页；
 - 设置内可显示独立的灵动岛快捷入口、查看 ActivityKit 错误并结束残留活动；
 - “后台运行大肥鱼”可选择闲置 15/30 分钟或 1/2/4 小时后自动关闭；任务运行期间不计时，任务完成后重新计时，到时同时关闭后台与灵动岛；
+- 安装包仅保留简体中文，移除其他语言资源和 App 内语言切换入口；
 - 原生能力直接执行；需要点按其他 App 时只启动一次 iCTRL，等待真实 `/whoami` 就绪后才继续，并在结束后请求停止；
 - DeepSeek 完成任务后自动朗读最终结果；
 - 原有的锁屏“新建提醒”操作继续保留。
@@ -23,7 +24,7 @@ v1.4.4 使用 Apple 官方支持的 **Siri + App Intents + ActivityKit** 流程�
 - `voice-task-v1.4.0.patch`：即时 Live Activity、原生能力优先与 iCTRL 自动启停。\n- `voice-task-v1.4.1.patch`：删除无效半屏入口、iCTRL 真实就绪状态机、可观测后台保活与灵动岛诊断。
 - `voice-task-v1.4.2.patch`：无任务待命灵动岛入口、首页深链与终止时尽力清理残留活动。
 - `voice-task-v1.4.3.patch`：Siri 自然语言触发词、灵活语义匹配与六语种快捷指令词库。
-- `voice-task-v1.4.4.patch`：后台闲置自动关闭、任务期间暂停计时及到时同步关闭灵动岛。
+- `voice-task-v1.4.4.patch`：后台闲置自动关闭、任务期间暂停计时、到时同步关闭灵动岛，并将安装包缩减为仅简体中文。
 - `.github/workflows/build-fish-pocket-ipa.yml`：macOS/iPhoneOS ARM64 构建流程。
 - `ipa-delivery-cert.pem`：仅用于加密临时下载地址的公钥证书，不包含私钥。
 
