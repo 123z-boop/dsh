@@ -12,7 +12,7 @@ on:
       - voice-task-v1.4.2.patch
       - voice-task-v1.4.3.patch
       - voice-task-v1.4.4.patch
-      - voice-task-v1.5.0-full.patch
+      - voice-task-v1.5.1-full.patch
       - ipa-delivery-cert.pem
       - .github/workflows/build-fish-pocket-ipa.yml
 
@@ -45,11 +45,11 @@ jobs:
           path: fish-pocket
           persist-credentials: false
 
-      - name: Apply the consolidated v1.5.0 Da Fei Yu patch
+      - name: Apply the consolidated v1.5.1 Da Fei Yu patch
         working-directory: fish-pocket
         run: |
-          git apply --check "$GITHUB_WORKSPACE/build-input/voice-task-v1.5.0-full.patch"
-          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.5.0-full.patch"
+          git apply --check "$GITHUB_WORKSPACE/build-input/voice-task-v1.5.1-full.patch"
+          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.5.1-full.patch"
 
       - uses: actions/setup-node@v5
         with:
@@ -67,7 +67,7 @@ jobs:
       - name: Upload short-lived IPA artifact
         uses: actions/upload-artifact@v6
         with:
-          name: DaFeiYuVoice-v1.5.0-hybrid-resignable-ipa
+          name: DaFeiYuVoice-v1.5.1-hybrid-resignable-ipa
           path: fish-pocket/01_iPhone安装包/*-resignable.ipa
           compression-level: 0
           retention-days: 1
@@ -83,8 +83,8 @@ jobs:
           for ipa in "$@"; do test -f "$ipa"; done
           tag="fish-pocket-voice-ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           result="$(gh release create "$tag" "$@" --repo "$GITHUB_REPOSITORY" \
-            --draft --target "$GITHUB_SHA" --title "大肥鱼语音助手 v1.5.0 IPA" \
-            --notes "Hybrid v1.5.0 build on fish-pocket 5441a95: latest upstream features plus preserved Siri voice tasks, iCTRL readiness/ownership, selectable post-task idle timeout, Simplified-Chinese-only resources, and idle/task Dynamic Island states. Includes island primary and no-island fallback IPAs.")"
+            --draft --target "$GITHUB_SHA" --title "大肥鱼语音助手 v1.5.1 IPA" \
+            --notes "Hybrid v1.5.1 build on fish-pocket 5441a95: adds one-tap background exit that immediately disables keepalive/continued processing and closes all Live Activities, while preserving Siri voice tasks, iCTRL readiness/ownership, selectable post-task idle timeout, Simplified-Chinese-only resources, and idle/task Dynamic Island states. Includes island primary and no-island fallback IPAs.")"
           printf 'IPA_DRAFT_RELEASE=%s\n' "$result"
           for ipa in "$@"; do
             printf 'IPA_SHA256=%s\n' "$(shasum -a 256 "$ipa" | awk '{print $1}')"

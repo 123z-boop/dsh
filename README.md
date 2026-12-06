@@ -4,12 +4,13 @@
 
 ## 当前版本
 
-v1.5.0 基于 fish-pocket 最新上游提交 `5441a95`，保留 Apple 官方支持的 **Siri + App Intents + ActivityKit** 流程，并吸收上游新增的活动页、桌宠、TTS 3.0、自定义音色、Mini Apps、Bot/记忆/存储与引擎稳定性改进：
+v1.5.1 基于 fish-pocket 最新上游提交 `5441a95`，保留 Apple 官方支持的 **Siri + App Intents + ActivityKit** 流程，并吸收上游新增的活动页、桌宠、TTS 3.0、自定义音色、Mini Apps、Bot/记忆/存储与引擎稳定性改进：
 
 - 可对 Siri 说“用大肥鱼执行任务”“让大肥鱼帮我”“把任务交给大肥鱼”等自然说法，Siri 收集口述内容后打开新会话并立即发送；
 - 语音任务在前台立即建立 Live Activity；真实任务点灵动岛返回对应会话，无任务待命入口直接返回首页；
 - 设置内可显示独立的灵动岛快捷入口、查看 ActivityKit 错误并结束残留活动；
 - “后台运行大肥鱼”可选择闲置 15/30 分钟或 1/2/4 小时后自动关闭；任务运行期间不计时，任务完成后重新计时，到时同时关闭后台与灵动岛；
+- 设置里的“一键退出后台”会立即关闭静音音频和任务续跑、结束所有灵动岛/锁屏实时活动，但不会删除或取消当前会话；
 - 安装包仅保留简体中文，移除其他语言资源和 App 内语言切换入口；
 - 原生能力直接执行；需要点按其他 App 时只启动一次 iCTRL，等待真实 `/whoami` 就绪后才继续；只有本次由大肥鱼启动的服务才在结束后请求停止；
 - DeepSeek 完成任务后自动朗读最终结果；
@@ -19,8 +20,8 @@ v1.5.0 基于 fish-pocket 最新上游提交 `5441a95`，保留 Apple 官方支�
 
 ## 仓库结构
 
-- `voice-task-v1.5.0-full.patch`：以最新上游提交为基线的完整合并补丁，包含全部大肥鱼定制和可重签名导入包流程。
-- 以下旧补丁仅保留为历史归档，不再参与 v1.5.0 构建：`fish-pocket.patch`、`voice-task-v1.3.0.patch` 至 `voice-task-v1.4.4.patch`。
+- `voice-task-v1.5.1-full.patch`：以最新上游提交为基线的完整合并补丁，包含全部大肥鱼定制、一键退出后台和可重签名导入包流程。
+- 以下旧补丁仅保留为历史归档，不再参与 v1.5.1 构建：`fish-pocket.patch`、`voice-task-v1.3.0.patch` 至 `voice-task-v1.5.0-full.patch`。
 - `voice-task-v1.3.0.patch`：中文“大肥鱼”Siri 语音任务、自动发送与自动朗读基础功能。
 - `voice-task-v1.4.0.patch`：即时 Live Activity、原生能力优先与 iCTRL 自动启停。
 - `voice-task-v1.4.1.patch`：删除无效半屏入口、iCTRL 真实就绪状态机、可观测后台保活与灵动岛诊断。
@@ -37,6 +38,6 @@ v1.5.0 基于 fish-pocket 最新上游提交 `5441a95`，保留 Apple 官方支�
 1. 打开仓库的 **Actions** 页面。
 2. 选择 **Build Fish Pocket iPhone IPA**。
 3. 点击 **Run workflow**。
-4. 构建成功后，从 Actions Artifact 或仓库草稿 Release 下载 `DaFeiYuVoice-v1.5.0-build21-*-hybrid-*-resignable.ipa`。
+4. 构建成功后，从 Actions Artifact 或仓库草稿 Release 下载 `DaFeiYuVoice-v1.5.1-build22-*-hybrid-*-resignable.ipa`。
 
 构建会同时输出两版：`hybrid-island` 主版只保留 Live Activity 扩展，按 Framework → Live Activity 扩展 → 主 App 的顺序写入并严格校验 4KB 可替换 ad-hoc 临时签名；`hybrid-noisland` 备用版不含扩展，用于手机签名工具无法递归签署 `.appex` 时回退。两版均移除分享扩展和 Watch App，并实体化全部符号链接。它们不包含 Apple 正式签名；签名工具仍须替换全部临时代码签名并嵌入匹配描述文件。
