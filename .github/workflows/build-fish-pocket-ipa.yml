@@ -12,6 +12,7 @@ on:
       - voice-task-v1.4.2.patch
       - voice-task-v1.4.3.patch
       - voice-task-v1.4.4.patch
+      - voice-task-v1.5.0-full.patch
       - ipa-delivery-cert.pem
       - .github/workflows/build-fish-pocket-ipa.yml
 
@@ -22,7 +23,7 @@ permissions:
 jobs:
   build:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Report build started
         env:
@@ -40,20 +41,15 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: imsai-sh/fish-pocket
-          ref: f43b35de861d2b4ca25b35606e55cbb29904e75c
+          ref: 5441a95af415b5d6c129493b9b656eea8c1acc24
           path: fish-pocket
           persist-credentials: false
 
-      - name: Apply the v1.4.4 background idle timeout
+      - name: Apply the consolidated v1.5.0 Da Fei Yu patch
         working-directory: fish-pocket
         run: |
-          git apply "$GITHUB_WORKSPACE/build-input/fish-pocket.patch"
-          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.3.0.patch"
-          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.4.0.patch"
-          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.4.1.patch"
-          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.4.2.patch"
-          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.4.3.patch"
-          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.4.4.patch"
+          git apply --check "$GITHUB_WORKSPACE/build-input/voice-task-v1.5.0-full.patch"
+          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.5.0-full.patch"
 
       - uses: actions/setup-node@v5
         with:
@@ -71,7 +67,7 @@ jobs:
       - name: Upload short-lived IPA artifact
         uses: actions/upload-artifact@v6
         with:
-          name: DaFeiYuVoice-v1.4.4-hybrid-resignable-ipa
+          name: DaFeiYuVoice-v1.5.0-hybrid-resignable-ipa
           path: fish-pocket/01_iPhone安装包/*-resignable.ipa
           compression-level: 0
           retention-days: 1
@@ -87,8 +83,8 @@ jobs:
           for ipa in "$@"; do test -f "$ipa"; done
           tag="fish-pocket-voice-ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           result="$(gh release create "$tag" "$@" --repo "$GITHUB_REPOSITORY" \
-            --draft --target "$GITHUB_SHA" --title "大肥鱼语音助手 v1.4.4 IPA" \
-            --notes "Hybrid v1.4.4 build: selectable idle timeout pauses while tasks run, restarts after task completion, and closes both background keep-alive and Dynamic Island on expiry. Includes island primary and no-island fallback IPAs.")"
+            --draft --target "$GITHUB_SHA" --title "大肥鱼语音助手 v1.5.0 IPA" \
+            --notes "Hybrid v1.5.0 build on fish-pocket 5441a95: latest upstream features plus preserved Siri voice tasks, iCTRL readiness/ownership, selectable post-task idle timeout, Simplified-Chinese-only resources, and idle/task Dynamic Island states. Includes island primary and no-island fallback IPAs.")"
           printf 'IPA_DRAFT_RELEASE=%s\n' "$result"
           for ipa in "$@"; do
             printf 'IPA_SHA256=%s\n' "$(shasum -a 256 "$ipa" | awk '{print $1}')"
