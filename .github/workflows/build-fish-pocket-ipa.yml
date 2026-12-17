@@ -13,6 +13,7 @@ on:
       - voice-task-v1.4.3.patch
       - voice-task-v1.4.4.patch
       - voice-task-v1.5.2-full.patch
+      - voice-task-v1.5.3.patch
       - ipa-delivery-cert.pem
       - .github/workflows/build-fish-pocket-ipa.yml
 
@@ -45,17 +46,25 @@ jobs:
           path: fish-pocket
           persist-credentials: false
 
-      - name: Apply the consolidated v1.5.2 Da Fei Yu patch
+      - name: Apply v1.5.2 base and v1.5.3 fixes
         working-directory: fish-pocket
         run: |
           git apply --check "$GITHUB_WORKSPACE/build-input/voice-task-v1.5.2-full.patch"
           git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.5.2-full.patch"
+          git apply --check "$GITHUB_WORKSPACE/build-input/voice-task-v1.5.3.patch"
+          git apply "$GITHUB_WORKSPACE/build-input/voice-task-v1.5.3.patch"
 
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: fish-pocket/engine/package-lock.json
+
+      - name: Check phone control regression
+        working-directory: fish-pocket/engine
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test test/phone-control.test.mjs test/device-cli.test.mjs test/device-skill.test.mjs test/ios-native.test.mjs
 
       - name: Select Xcode 27.2
         run: sudo xcode-select -s /Applications/Xcode_27.2.app
@@ -67,7 +76,7 @@ jobs:
       - name: Upload short-lived IPA artifact
         uses: actions/upload-artifact@v6
         with:
-          name: DaFeiYuVoice-v1.5.2-island-resignable-ipa
+          name: DaFeiYuVoice-v1.5.3-island-resignable-ipa
           path: fish-pocket/01_iPhone安装包/*-resignable.ipa
           compression-level: 0
           retention-days: 1
@@ -83,8 +92,8 @@ jobs:
           for ipa in "$@"; do test -f "$ipa"; done
           tag="fish-pocket-voice-ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           result="$(gh release create "$tag" "$@" --repo "$GITHUB_REPOSITORY" \
-            --draft --target "$GITHUB_SHA" --title "大肥鱼语音助手 v1.5.2 灵动岛 IPA" \
-            --notes "Island-only v1.5.2 build on fish-pocket 5441a95: moves the one-tap exit to the conversation-list top bar, stops background work and Live Activities only for the current run without changing saved settings, and returns to the Home Screen. Preserves Siri voice tasks, iCTRL readiness/ownership, selectable post-task idle timeout, and Simplified-Chinese-only resources.")"
+            --draft --target "$GITHUB_SHA" --title "大肥鱼语音助手 v1.5.3 灵动岛 IPA" \
+            --notes "Island-only v1.5.3: restores conversation phone-control visibility, validates loopback readiness, coalesces starts and preserves explicit start requests. Recovers background audio after interruptions/resets with retries, excludes foreground time from idle expiry, and prevents one-tap exit from being undone.")"
           printf 'IPA_DRAFT_RELEASE=%s\n' "$result"
           for ipa in "$@"; do
             printf 'IPA_SHA256=%s\n' "$(shasum -a 256 "$ipa" | awk '{print $1}')"
@@ -104,3 +113,4 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" --silent \
             -f state="$state" -f context=fish-pocket-ipa \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+

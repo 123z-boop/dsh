@@ -4,7 +4,7 @@
 
 ## 当前版本
 
-v1.5.2 基于 fish-pocket 最新上游提交 `5441a95`，保留 Apple 官方支持的 **Siri + App Intents + ActivityKit** 流程，并吸收上游新增的活动页、桌宠、TTS 3.0、自定义音色、Mini Apps、Bot/记忆/存储与引擎稳定性改进：
+v1.5.3 基于 fish-pocket 最新上游提交 `5441a95`，保留 Apple 官方支持的 **Siri + App Intents + ActivityKit** 流程，并吸收上游新增的活动页、桌宠、TTS 3.0、自定义音色、Mini Apps、Bot/记忆/存储与引擎稳定性改进：
 
 - 可对 Siri 说“用大肥鱼执行任务”“让大肥鱼帮我”“把任务交给大肥鱼”等自然说法，Siri 收集口述内容后打开新会话并立即发送；
 - 语音任务在前台立即建立 Live Activity；真实任务点灵动岛返回对应会话，无任务待命入口直接返回首页；
@@ -20,8 +20,8 @@ v1.5.2 基于 fish-pocket 最新上游提交 `5441a95`，保留 Apple 官方支�
 
 ## 仓库结构
 
-- `voice-task-v1.5.2-full.patch`：以最新上游提交为基线的完整合并补丁，包含全部大肥鱼定制、会话页一次性退出和仅灵动岛版可重签名导入包流程。
-- 以下旧补丁仅保留为历史归档，不再参与 v1.5.2 构建：`fish-pocket.patch`、`voice-task-v1.3.0.patch` 至 `voice-task-v1.5.1-full.patch`。
+- `voice-task-v1.5.2-full.patch`：以最新上游提交为基线的完整合并补丁，作为历史完整基线，构建时先应用它，再应用 voice-task-v1.5.3.patch 修复后台恢复与对话自动开启手机控制。
+- 以下旧补丁仅保留为历史归档，不再参与 v1.5.3 构建：`fish-pocket.patch`、`voice-task-v1.3.0.patch` 至 `voice-task-v1.5.1-full.patch`。
 - `voice-task-v1.3.0.patch`：中文“大肥鱼”Siri 语音任务、自动发送与自动朗读基础功能。
 - `voice-task-v1.4.0.patch`：即时 Live Activity、原生能力优先与 iCTRL 自动启停。
 - `voice-task-v1.4.1.patch`：删除无效半屏入口、iCTRL 真实就绪状态机、可观测后台保活与灵动岛诊断。
@@ -38,6 +38,8 @@ v1.5.2 基于 fish-pocket 最新上游提交 `5441a95`，保留 Apple 官方支�
 1. 打开仓库的 **Actions** 页面。
 2. 选择 **Build Fish Pocket iPhone IPA**。
 3. 点击 **Run workflow**。
-4. 构建成功后，从 Actions Artifact 或仓库草稿 Release 下载 `DaFeiYuVoice-v1.5.2-build23-*-hybrid-island-*-resignable.ipa`。
+4. 构建成功后，从 Actions Artifact 或仓库草稿 Release 下载 `DaFeiYuVoice-v1.5.3-build24-*-hybrid-island-*-resignable.ipa`。
 
 构建只输出 `hybrid-island` 版本，保留 Live Activity 扩展，按 Framework → Live Activity 扩展 → 主 App 的顺序写入并严格校验 4KB 可替换 ad-hoc 临时签名；同时移除分享扩展和 Watch App，并实体化全部符号链接。它不包含 Apple 正式签名；签名工具仍须替换全部临时代码签名并嵌入匹配描述文件。
+
+v1.5.3 新增增量补丁 `voice-task-v1.5.3.patch`。对话中可直接请求“开启 iCTRL”，服务开启后保留运行。执行跨 App 任务则自动启动并等待服务就绪，回调返回时不再误停。后台音频中断或服务重置后自动恢复，闲置计时仅计算后台时间，一键退出继续只作用于本次运行。

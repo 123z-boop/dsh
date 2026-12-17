@@ -1,0 +1,855 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index cfefdfb..e12ce62 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -241,9 +241,10 @@ App 给系统提供新对话、打开 Bot、打开 Mini App、打开网页版、
+ - Bot 和 Mini App 的列表来自 App Group 里 App 写好的文件（`Share/targets.json`、`mini-apps.json`），系统读它们不需要引擎。列表变了要调 `DshShortcuts.updateAppShortcutParameters()`，Siri 才认得新名字。
+ - 「执行语音任务」由 Siri 收集一段文字，再打开 App 交给本机引擎的新会话立即发送；最终回复由「设置 → 朗读」选中的服务自动朗读。通用 Agent 任务可能很长，也可能等待审批，所以不要把它改成锁屏后台 Intent；锁屏下由系统先完成 Face ID，再在前台继续。只有「新建提醒」是无需打开 App 的锁屏后台操作。
+ - Siri 语音任务创建会话时由 `LiveActivityController.startVoiceTask` 立即建立 Live Activity；灵动岛显示详细步骤，锁屏卡只保留标题、状态和时长，点击通过 session deep link 回到对应会话。任意 App 外悬浮半屏不属于普通 iOS App 能力，因此不提供伪半屏入口。
+-- `phone_control_service` 独占 iCTRL 的启动流程：先探测 `/whoami`，未就绪只启动一次，再轮询最多 30 秒；模型不得用 `open_url` 或固定 sleep 绕过。App 只自动停止自己标记为 owned 的会话。
++- `phone_control_service` 必须在 `cli.mjs` 的 `LISTED` 中，普通对话、恢复的会话及 Bot 都直接看得到。先用独立 loopback socket 验证 `/whoami` 的 device_id，未就绪只启动一次，并合并并发请求，最多等待 45 秒。`start` 用于用户单独开启服务并保留运行，`ensure_ready` 用于本轮自动操作并在 turn/end 清理 owned 服务。
+ - `BackgroundKeeper` 沿用上游的「静音音频 / 仅在有未完成任务时 / iOS 26 任务续跑」三层设置，并在按需模式下增加任务结束后的闲置时长。运行中的会话、计划、聊天连接和通话都不消耗闲置时长；到期同时停止静音音频和待命 Live Activity。
+-- 操作其他 App 时先按 `engine/skills/ios-environment/references/phone-control.md` 选择本机能力；只有没有原生接口时才调用 `phone_control_service ensure_ready`。`PhoneAutomationCoordinator` 只在本轮确实由大肥鱼启动 iCTRL 时，才在 turn 结束或回到本 App 等待用户时请求 `ictrl://stop`。Automation Running 是 XCUITest 的系统安全提示，不能隐藏、替换或伪装成灵动岛。
++- 操作其他 App 时先按 `engine/skills/ios-environment/references/phone-control.md` 选择本机能力；只有没有原生接口时才调用 `phone_control_service ensure_ready`。`PhoneAutomationCoordinator` 只在本轮确实由大肥鱼启动 iCTRL 时，才在 turn 结束时请求 `ictrl://stop`。启动回调返回 App 不能触发自动停止。Automation Running 是 XCUITest 的系统安全提示，不能隐藏、替换或伪装成灵动岛。
++- 后台闲置时间只从离开 App 或后台任务完成开始算，前台不计时。音频保活必须检查 engine.isRunning 和 player.isPlaying；中断结束、媒体服务重置后重建，失败时有界间隔重试。一次性退出必须同时阻止 update、设置变化、迟到的任务回调重新启动后台。正式版保留有容量限制的 keepalive-diagnostics.log，便于区分主动闲置关闭和音频中断。
+ - 「打开 Bot」「打开 Mini App」的参数必须是必填。改成选填后，系统在「快捷指令」首页就不再按 Bot、按 Mini App 展开格子。
+ - iOS 26 及以前，新建自动化时那排 App 格子只列基础操作，选不了具体是哪个 Bot，所以要走「新建空白自动化」（iOS 26 叫「创建新快捷指令」）再搜「Bot」：iOS 18 起搜索结果直接列出每个 Bot，iOS 17 只有「打开 Bot」，加上后再点参数选。iOS 27 起自动化并进了普通快捷指令：先点「自动化」设触发条件，再搜「Bot」点选，返回即保存。这些步骤写在探索页的「快捷指令」教程里（`ShortcutsGuidePage`），按系统版本各一套。系统改了这套界面，或者新增、改名了操作，就去 iOS 17、18、26、27 的模拟器上照着走一遍，再改教程。
+ - 模拟器上定时自动化不会真的触发，「到点打开」只能在真机上验证。
+diff --git a/README.md b/README.md
+index 2963b97..833473b 100644
+--- a/README.md
++++ b/README.md
+@@ -173,7 +173,7 @@ DEVELOPMENT_TEAM=<你的团队 ID> scripts/run-device.sh
+ 
+ ### 大肥鱼 Siri 语音任务测试版
+ 
+-如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。v1.5.2 只生成含灵动岛的 `*-hybrid-island-*-resignable.ipa`，版本管理沿用 `01_iPhone安装包`。桌面显示名是「大肥鱼」；除了「用大肥鱼执行任务」，也可以说「让大肥鱼帮我」「把任务交给大肥鱼」「叫大肥鱼帮我办件事」等自然说法。Siri 会先收集口述内容，再打开 App 自动发送给本机 DSH 引擎，并在任务建立时创建灵动岛/锁屏实时活动；真实任务点灵动岛会回到对应会话，无任务的待命快捷入口则直接回到大肥鱼首页，不再创建虚拟会话。完成后可按「设置 → 朗读」自动念出结果。设置里的后台保活可以选择任务结束后的闲置时长，并显示真实运行状态；会话列表顶部的电源按钮会立即停止本次后台运行、关闭灵动岛并返回主屏幕，但不会修改后台设置，下次打开仍按原设置运行。任务优先使用无需接管屏幕的本机能力，确需点按其他 App 时只启动一次 iCTRL，等待 `/whoami` 真正就绪后才继续；只有本次由大肥鱼启动的 iCTRL 才会在完成或返回等待用户时请求停止。iOS 自己显示的 Automation Running 提示不能由 App 隐藏。
++如果使用自己的工具签名安装，可在 GitHub Actions 手动运行 `Build Fish Pocket iPhone IPA`，或在配置好 Xcode 27.2 的 Mac 上运行 `bash scripts/build-import-ipa.sh`。v1.5.3 只生成含灵动岛的 `*-hybrid-island-*-resignable.ipa`，版本管理沿用 `01_iPhone安装包`。桌面显示名是「大肥鱼」；除了「用大肥鱼执行任务」，也可以说「让大肥鱼帮我」「把任务交给大肥鱼」「叫大肥鱼帮我办件事」等自然说法。Siri 会先收集口述内容，再打开 App 自动发送给本机 DSH 引擎，并在任务建立时创建灵动岛/锁屏实时活动；真实任务点灵动岛会回到对应会话，无任务的待命快捷入口则直接回到大肥鱼首页，不再创建虚拟会话。完成后可按「设置 → 朗读」自动念出结果。设置里的后台保活可以选择任务结束后的闲置时长，并显示真实运行状态；会话列表顶部的电源按钮会立即停止本次后台运行、关闭灵动岛并返回主屏幕，但不会修改后台设置，下次打开仍按原设置运行。任务优先使用无需接管屏幕的本机能力，确需点按其他 App 时只启动一次 iCTRL，等待 `/whoami` 真正就绪后才继续；只有本次为任务启动的 iCTRL 才会在整轮完成时请求停止，启动回调不会误停服务；单独说“开启 iCTRL”会保留运行。iOS 自己显示的 Automation Running 提示不能由 App 隐藏。
+ 
+ 安装包只保留 Live Activity 扩展，灵动岛显示状态、步骤和时长，锁屏卡保持最简；同时移除分享扩展和 Watch App并实体化 npm 符号链接。打包按 Framework → Live Activity 扩展 → 主 App 的嵌套顺序写入并严格校验 4KB 代码页临时签名。签名工具仍须用同一证书替换所有临时签名，并为主 App 和 Live Activity 扩展嵌入匹配的描述文件。安装包本身不是可直接安装的 Apple 正式签名包。
+ 
+diff --git a/app/DshIOS/BackgroundKeeper.swift b/app/DshIOS/BackgroundKeeper.swift
+index fa6a34b..7aaad62 100644
+--- a/app/DshIOS/BackgroundKeeper.swift
++++ b/app/DshIOS/BackgroundKeeper.swift
+@@ -133,8 +133,8 @@ final class BackgroundKeeper {
+     private var pollTask: Task<Void, Never>?
+     /// The selected wait before audio and the launcher activity stop after work runs out.
+     private var idleTask: Task<Void, Never>?
+-    /// The instant the final session, automation or voice call finished. It is recorded in the
+-    /// foreground too, so leaving the app later uses only the allowance that is still left.
++    /// When background work finished, or when an idle app left the foreground.
++    /// Active work clears it, and foreground time never consumes the allowance.
+     private var idleSince: Date?
+     /// The live `BGContinuedProcessingTask` (typed loosely: the deployment target is iOS 17).
+     private var continued: AnyObject?
+@@ -166,6 +166,7 @@ final class BackgroundKeeper {
+     /// whether anything at all needs the engine. Each refresh follows engine activity, so while
+     /// busy it also counts as progress.
+     func update(running titles: [String], keepAlive: Bool) {
++        guard !exitRequested else { return }
+         let hadWork = listed
+         running = titles
+         if keepAlive != listed { KeepAliveDiagnostics.note("work \(keepAlive ? "listed" : "none") background=\(inBackground)") }
+@@ -201,6 +202,7 @@ final class BackgroundKeeper {
+     /// off ends a live or pending task; turning it on applies from the next time
+     /// the app leaves the screen (requests can only be submitted in the foreground).
+     func settingsChanged() {
++        guard !exitRequested else { return }
+         if !continuedEnabled { finishContinued() }
+         guard inBackground else {
+             runState = enabled ? .foreground : .disabled
+@@ -245,6 +247,7 @@ final class BackgroundKeeper {
+     func setCallActive(_ active: Bool) {
+         let wasActive = callActive
+         callActive = active
++        guard !exitRequested else { return }
+         KeepAliveDiagnostics.note("call \(active ? "on" : "off") busy=\(busy)")
+         if active {
+             idleSince = nil
+@@ -278,7 +281,9 @@ final class BackgroundKeeper {
+             if inBackground { KeepAliveDiagnostics.note("foreground") }
+             leaving = false
+             inBackground = false
++            idleSince = nil
+             pollTask?.cancel()
++            pollTask = nil
+             stopKeeping()
+             runState = enabled ? .foreground : .disabled
+             endGrace()
+@@ -299,6 +304,9 @@ final class BackgroundKeeper {
+             leftAt = Date()
+             #endif
+             beginGrace()
++            if enabled, onDemand, !busy, !callActive, idleSince == nil {
++                beginIdleAllowance()
++            }
+             KeepAliveDiagnostics.note("background busy=\(busy) enabled=\(enabled) onDemand=\(onDemand) call=\(callActive)")
+             // Nothing to keep: the grace lets the engine finish what it is writing, then the
+             // system suspends the app. Work that turns up within it still starts the audio.
+@@ -326,9 +334,10 @@ final class BackgroundKeeper {
+             // work the cached list missed (an automation, a session not on screen).
+             leaving = !inBackground
+             if leaving {
++                if enabled, onDemand, !busy, !callActive, idleSince == nil { beginIdleAllowance() }
+                 // Start while the process is still foreground-active. Waiting for `.background`
+                 // is too late on some iOS releases and leaves only the ~30 s grace period.
+-                if shouldPlay { startAudio() }
++                if shouldPlay || (enabled && !callActive && shouldKeepIdle) { startAudio() }
+                 startContinued()
+             }
+             Task { await refresh?() }
+@@ -338,7 +347,7 @@ final class BackgroundKeeper {
+     // MARK: Keeping alive
+ 
+     private func startAudio() {
+-        guard enabled else { runState = .disabled; return }
++        guard !exitRequested, !callActive, enabled else { return }
+         runState = .starting
+         if let error = audio.start() {
+             runState = .failed(error.localizedDescription)
+@@ -354,6 +363,8 @@ final class BackgroundKeeper {
+     }
+ 
+     private func beginIdleAllowance() {
++        // The allowance is background idle time. Time spent in the foreground never consumes it.
++        guard inBackground || leaving else { idleSince = nil; return }
+         idleSince = Date()
+         idleTask?.cancel()
+         idleTask = nil
+@@ -416,7 +427,10 @@ final class BackgroundKeeper {
+         pollTask?.cancel()
+         pollTask = Task {
+             while !Task.isCancelled {
++                guard !exitRequested, inBackground else { return }
+                 await refresh?()
++                guard !Task.isCancelled, !exitRequested, inBackground else { return }
++                if shouldPlay || (enabled && !callActive && shouldKeepIdle) { startAudio() }
+                 // A gap between these lines is time the app spent suspended.
+                 KeepAliveDiagnostics.note("awake busy=\(busy) audio=\(audio.playing)")
+                 try? await Task.sleep(for: .seconds(10))
+@@ -431,7 +445,7 @@ final class BackgroundKeeper {
+     }
+ 
+     private func startContinued() {
+-        guard #available(iOS 26.0, *), continuedEnabled, !running.isEmpty, continued == nil, submitted == nil, !halted else { return }
++        guard #available(iOS 26.0, *), !exitRequested, continuedEnabled, !running.isEmpty, continued == nil, submitted == nil, !halted else { return }
+         // Info.plist permits `<prefix>.*`; handlers are registered per concrete
+         // identifier (registering the wildcard itself is not supported), and
+         // continued-processing handlers may be registered after launch.
+@@ -455,7 +469,7 @@ final class BackgroundKeeper {
+     private func run(_ task: BGTask) {
+         guard let task = task as? BGContinuedProcessingTask else { return }
+         submitted = nil
+-        guard continuedEnabled, !running.isEmpty else {
++        guard !exitRequested, continuedEnabled, !running.isEmpty else {
+             task.setTaskCompleted(success: true)
+             return
+         }
+@@ -500,86 +514,168 @@ final class BackgroundKeeper {
+ @MainActor
+ private final class SilentAudio {
+     private var engine: AVAudioEngine?
++    private var player: AVAudioPlayerNode?
+     private var observers: [NSObjectProtocol] = []
++    private var retry: Task<Void, Never>?
++    private var desired = false
++    private var interrupted = false
++    private var failures = 0
+     var onRestart: ((Result<Void, Error>) -> Void)?
+ 
+-    var playing: Bool { engine != nil }
++    var playing: Bool { engine?.isRunning == true && player?.isPlaying == true }
+ 
+     @discardableResult
+     func start() -> Error? {
+-        guard engine == nil else { return nil }
++        desired = true
++        observe()
++        guard !interrupted else {
++            return NSError(domain: "BackgroundKeeper", code: 2,
++                           userInfo: [NSLocalizedDescriptionKey: "等待系统音频中断结束"])
++        }
++        guard !playing else { return nil }
++        if let error = rebuild() {
++            scheduleRetry()
++            return error
++        }
++        return nil
++    }
++
++    private func observe() {
++        guard observers.isEmpty else { return }
++        let center = NotificationCenter.default
++        observers = [
++            center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
++                let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
++                Task { @MainActor [weak self] in
++                    guard let self, self.desired else { return }
++                    if type == AVAudioSession.InterruptionType.began.rawValue {
++                        self.interrupted = true
++                        self.retry?.cancel()
++                        self.retry = nil
++                        self.releaseGraph()
++                        KeepAliveDiagnostics.note("audio interruption began")
++                    } else if type == AVAudioSession.InterruptionType.ended.rawValue {
++                        self.interrupted = false
++                        self.recover()
++                    }
++                }
++            },
++            center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] note in
++                let changed = note.object as? AVAudioEngine
++                Task { @MainActor [weak self] in
++                    guard let self, self.desired, let changed, changed === self.engine else { return }
++                    self.releaseGraph()
++                    self.scheduleRetry()
++                }
++            },
++            center.addObserver(forName: AVAudioSession.mediaServicesWereLostNotification, object: nil, queue: .main) { [weak self] _ in
++                Task { @MainActor [weak self] in
++                    guard let self, self.desired else { return }
++                    self.interrupted = true
++                    self.releaseGraph()
++                    KeepAliveDiagnostics.note("audio media services lost")
++                }
++            },
++            center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
++                Task { @MainActor [weak self] in
++                    guard let self, self.desired else { return }
++                    self.interrupted = false
++                    self.engine = nil
++                    self.player = nil
++                    self.recover()
++                }
++            },
++        ]
++    }
++
++    private func rebuild() -> Error? {
++        releaseGraph()
+         do {
+             try AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+             try AVAudioSession.sharedInstance().setActive(true)
+-            let engine = AVAudioEngine()
+-            let player = AVAudioPlayerNode()
++            let graph = AVAudioEngine()
++            let node = AVAudioPlayerNode()
+             let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
+             let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100)!
+             buffer.frameLength = buffer.frameCapacity
+             memset(buffer.floatChannelData![0], 0, Int(buffer.frameLength) * MemoryLayout<Float>.size)
+-            engine.attach(player)
+-            engine.connect(player, to: engine.mainMixerNode, format: format)
+-            try engine.start()
+-            // Started off screen, the engine can stop again at once (the session interrupted or
+-            // reconfigured), and `play()` on a stopped engine raises, which no `catch` here sees.
+-            guard engine.isRunning else {
+-                KeepAliveDiagnostics.note("silent audio failed: the engine stopped as it started")
+-                player.stop()
+-                engine.stop()
+-                self.engine = nil
+-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+-                return NSError(domain: "BackgroundKeeper", code: 1,
+-                               userInfo: [NSLocalizedDescriptionKey: String(localized: "音频引擎启动后立即停止")])
++            graph.attach(node)
++            graph.connect(node, to: graph.mainMixerNode, format: format)
++            // Retain the graph before starting so failures clean up the graph that actually failed.
++            engine = graph
++            player = node
++            node.scheduleBuffer(buffer, at: nil, options: .loops)
++            try graph.start()
++            guard graph.isRunning else {
++                throw NSError(domain: "BackgroundKeeper", code: 1,
++                              userInfo: [NSLocalizedDescriptionKey: "音频引擎启动后立即停止"])
+             }
+-            player.scheduleBuffer(buffer, at: nil, options: .loops)
+-            player.play()
+-            self.engine = engine
++            node.play()
++            failures = 0
++            retry?.cancel()
++            retry = nil
+             KeepAliveDiagnostics.note("silent audio on")
++            return nil
+         } catch {
+-            KeepAliveDiagnostics.note("silent audio failed: \(error)")
+-            self.engine?.stop()
+-            self.engine = nil
+-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
++            releaseGraph()
++            KeepAliveDiagnostics.note("silent audio failed: \(error.localizedDescription)")
+             return error
+         }
+-        // A call or another app's non-mixable audio stops the engine; resume after it.
+-        let center = NotificationCenter.default
+-        observers = [
+-            center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+-                let ended = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue
+-                if ended { MainActor.assumeIsolated { self?.restart() } }
+-            },
+-            center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
+-                MainActor.assumeIsolated { self?.restart() }
+-            },
+-        ]
+-        return nil
++    }
++
++    private func releaseGraph() {
++        player?.stop()
++        engine?.stop()
++        player = nil
++        engine = nil
+     }
+ 
+     func stop() {
++        desired = false
++        interrupted = false
++        failures = 0
++        retry?.cancel()
++        retry = nil
+         observers.forEach(NotificationCenter.default.removeObserver)
+         observers = []
+-        guard let engine else { return }
+-        engine.stop()
+-        self.engine = nil
+-        KeepAliveDiagnostics.note("silent audio off")
+-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
++        let hadAudio = engine != nil
++        releaseGraph()
++        if hadAudio {
++            KeepAliveDiagnostics.note("silent audio off")
++            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
++        }
++    }
++
++    private func recover() {
++        guard desired, !interrupted else { return }
++        if playing { return }
++        if let error = rebuild() {
++            onRestart?(.failure(error))
++            scheduleRetry()
++        } else {
++            onRestart?(.success(()))
++        }
+     }
+ 
+-    private func restart() {
+-        guard engine != nil else { return }
+-        stop()
+-        if let error = start() { onRestart?(.failure(error)) }
+-        else { onRestart?(.success(())) }
++    private func scheduleRetry() {
++        guard desired, !interrupted, retry == nil else { return }
++        let delays: [Double] = [1, 2, 5, 10]
++        let delay = delays[min(failures, delays.count - 1)]
++        failures += 1
++        retry = Task { [weak self] in
++            try? await Task.sleep(for: .seconds(delay))
++            guard !Task.isCancelled, let self else { return }
++            self.retry = nil
++            self.recover()
++        }
+     }
+ }
+ 
+ /// What keeps the app alive off screen, step by step: `[keepalive]` lines on the console and,
+-/// in a debug build, `keepalive-diagnostics.log` in the app's documents, to read from a phone
++/// `keepalive-diagnostics.log` in the app's documents, to read from a phone
+ /// (`devicectl device copy from --domain-type appDataContainer`) after leaving the app for a
+ /// while. Off screen an `awake` line comes every 10 s; a longer gap is time spent suspended.
+ enum KeepAliveDiagnostics {
+-    #if DEBUG
+     private static let queue = DispatchQueue(label: "keepalive.diagnostics")
+     private static let formatter: ISO8601DateFormatter = {
+         let formatter = ISO8601DateFormatter()
+@@ -588,12 +684,10 @@ enum KeepAliveDiagnostics {
+     }()
+     private static let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+         .appendingPathComponent("keepalive-diagnostics.log")
+-    #endif
+ 
+     static func note(_ line: @autoclosure () -> String) {
+         let line = line()
+         print("[keepalive] \(line)")
+-        #if DEBUG
+         let text = "\(formatter.string(from: Date())) \(line)\n"
+         queue.async {
+             guard let file else { return }
+@@ -610,6 +704,5 @@ enum KeepAliveDiagnostics {
+                 try? Data(text.utf8).write(to: file)
+             }
+         }
+-        #endif
+     }
+ }
+diff --git a/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift b/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
+index 08e48dc..4db67f4 100644
+--- a/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
++++ b/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
+@@ -18,7 +18,8 @@ final class PhoneAutomationCoordinator {
+         guard UserDefaults.standard.bool(forKey: Self.ownedKey) else { return }
+         Task { [weak self] in
+             try? await Task.sleep(for: .seconds(2))
+-            self?.requestStop(force: true)
++            guard let self, self.sessions.isEmpty else { return }
++            self.requestStop(force: true)
+         }
+     }
+ 
+@@ -34,8 +35,8 @@ final class PhoneAutomationCoordinator {
+         if sessions.isEmpty { requestStop(force: true) }
+     }
+ 
+-    /// Returning here normally means the agent came back to report completion or ask for a
+-    /// password, approval or answer. Stop even if that turn remains open waiting for the user.
++    /// A startup callback and a return during a task both activate this app. Neither is
++    /// sufficient evidence to stop the runner before the turn actually ends.
+     func scenePhaseChanged(to phase: ScenePhase) {
+         guard !sessions.isEmpty else { return }
+         switch phase {
+@@ -43,13 +44,10 @@ final class PhoneAutomationCoordinator {
+             leftApp = true
+             stopTask?.cancel()
+             stopTask = nil
+-        case .active where leftApp:
+-            stopTask?.cancel()
+-            stopTask = Task { [weak self] in
+-                try? await Task.sleep(for: .seconds(4))
+-                guard !Task.isCancelled else { return }
+-                self?.requestStop(force: false)
+-            }
++        case .active:
++            // iCTRL's startup callback returns here before phone actions begin.
++            // Returning alone is not an end-of-turn signal.
++            leftApp = false
+         default:
+             break
+         }
+diff --git a/app/DshIOS/Views/PhoneControlView.swift b/app/DshIOS/Views/PhoneControlView.swift
+index f90391e..f303442 100644
+--- a/app/DshIOS/Views/PhoneControlView.swift
++++ b/app/DshIOS/Views/PhoneControlView.swift
+@@ -147,6 +147,7 @@ final class PhoneControlService {
+     private static let probe = URL(string: "ictrl://")!
+ 
+     func refresh() async {
++        guard state != .starting, state != .stopping else { return }
+         guard UIApplication.shared.canOpenURL(Self.probe) else {
+             state = .notInstalled
+             return
+@@ -160,8 +161,10 @@ final class PhoneControlService {
+         state = .starting
+         open("ictrl://start?callback=\(DshLink.scheme)://")
+         // Match the agent tool's real state machine: one start, then a bounded readiness wait.
+-        for _ in 0..<40 {
++        let deadline = ContinuousClock.now + .seconds(45)
++        while ContinuousClock.now < deadline {
+             try? await Task.sleep(for: .milliseconds(750))
++            guard !Task.isCancelled else { return }
+             if await Self.isRunning() { state = .running; return }
+         }
+         state = .stopped
+@@ -185,10 +188,6 @@ final class PhoneControlService {
+     }
+ 
+     private static func isRunning() async -> Bool {
+-        var request = URLRequest(url: whoami, timeoutInterval: 1.5)
+-        request.cachePolicy = .reloadIgnoringLocalCacheData
+-        guard let (_, response) = try? await URLSession.shared.data(for: request),
+-              let http = response as? HTTPURLResponse else { return false }
+-        return http.statusCode == 200
++        await ICTRLClient.deviceID() != nil
+     }
+ }
+diff --git a/app/project.yml b/app/project.yml
+index 4d53182..98266d8 100644
+--- a/app/project.yml
++++ b/app/project.yml
+@@ -26,8 +26,8 @@ settings:
+     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
+     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
+     # App Store and GitHub releases do bump it, or the update check never sees them.
+-    MARKETING_VERSION: "1.5.2"
+-    CURRENT_PROJECT_VERSION: "23"
++    MARKETING_VERSION: "1.5.3"
++    CURRENT_PROJECT_VERSION: "24"
+     # Generate the iOS 17+ semantic index used by the varied Siri voice-task phrases.
+     APP_SHORTCUTS_ENABLE_FLEXIBLE_MATCHING: YES
+     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
+diff --git a/engine/plugins/ios-native/cli.mjs b/engine/plugins/ios-native/cli.mjs
+index 3908f24..7a4735a 100644
+--- a/engine/plugins/ios-native/cli.mjs
++++ b/engine/plugins/ios-native/cli.mjs
+@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
+ import { withActionCaller } from '../../runtime/action-command.mjs';
+ 
+ /** Capabilities listed as ordinary tools rather than behind `device`. */
+-export const LISTED = new Set(['notify']);
++export const LISTED = new Set(['notify', 'phone_control_service']);
+ 
+ // A selection belongs to one tools.resolve() lookup, including concurrent calls from the same agent.
+ const selected = new WeakMap();
+diff --git a/engine/plugins/ios-native/phone-control.mjs b/engine/plugins/ios-native/phone-control.mjs
+new file mode 100644
+index 0000000..c44dd6d
+--- /dev/null
++++ b/engine/plugins/ios-native/phone-control.mjs
+@@ -0,0 +1,71 @@
++import { request } from 'node:http';
++
++// A loopback socket must not inherit an HTTP proxy or a fetch dispatcher.
++export function probeICTRL(url = 'http://127.0.0.1:8200/whoami', timeout = 1500) {
++  return new Promise(resolve => {
++    let settled = false;
++    const done = value => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
++    const req = request(url, { agent: false, headers: { Accept: 'application/json' } }, res => {
++      let body = '';
++      res.setEncoding('utf8');
++      res.on('data', chunk => {
++        body += chunk;
++        if (body.length > 32768) { done({ state: 'stopped', reason: 'Invalid status response' }); req.destroy(); }
++      });
++      res.on('error', error => done({ state: 'stopped', reason: error.message }));
++      res.on('end', () => {
++        try {
++          const service = JSON.parse(body);
++          if (res.statusCode === 200 && typeof service.device_id === 'string' && service.device_id.length) {
++            done({ state: 'ready', service });
++          } else { done({ state: 'stopped', reason: 'No valid iCTRL identity', httpStatus: res.statusCode }); }
++        } catch { done({ state: 'stopped', reason: 'Invalid status response' }); }
++      });
++    });
++    const timer = setTimeout(() => { done({ state: 'stopped', reason: 'Local service did not respond' }); req.destroy(); }, timeout);
++    req.on('error', error => done({ state: 'stopped', reason: error.message }));
++    req.end();
++  });
++}
++
++export function createPhoneControl({ invoke, status = probeICTRL, now = Date.now,
++  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeout = 45000 }) {
++  let starting;
++  async function wait(ready, milliseconds) {
++    const deadline = now() + milliseconds;
++    let value;
++    do {
++      value = await status();
++      if ((value.state === 'ready') === ready) return value;
++      if (now() >= deadline) break;
++      await sleep(Math.min(750, deadline - now()));
++    } while (now() < deadline);
++    return value;
++  }
++  return async action => {
++    if (action === 'status') return status();
++    const callback = `${process.env.FISH_POCKET_URL_SCHEME || 'fishpocket'}://`;
++    if (action === 'stop') {
++      if (starting) await starting;
++      if ((await status()).state !== 'ready') return { state: 'stopped' };
++      await invoke('phoneControl', 'service', { action: 'stop', callback });
++      const after = await wait(false, 8000);
++      return after.state === 'ready' ? { state: 'stopping' } : after;
++    }
++    if (!['start', 'ensure_ready'].includes(action)) throw new Error('Unknown phone-control action');
++    if (!starting) {
++      starting = (async () => {
++        const before = await status();
++        if (before.state === 'ready') return before;
++        await invoke('phoneControl', 'service', { action: 'start', callback, owned: action !== 'start' });
++        const after = await wait(true, timeout);
++        return after.state === 'ready' ? { ...after, started: true }
++          : { state: 'timeout', waitedSeconds: timeout / 1000, reason: after.reason };
++      })().finally(() => { starting = undefined; });
++    }
++    const after = await starting;
++    // "Start the service" is a user request to leave it running after this reply.
++    if (action === 'start' && after.state === 'ready') await invoke('phoneControl', 'service', { action: 'retain' });
++    return after;
++  };
++}
+diff --git a/engine/plugins/ios-native/tools.mjs b/engine/plugins/ios-native/tools.mjs
+index 87ca426..1599de2 100644
+--- a/engine/plugins/ios-native/tools.mjs
++++ b/engine/plugins/ios-native/tools.mjs
+@@ -6,6 +6,7 @@
+ import { defineTool } from '@deepseek-ai/dsh-tools';
+ import { describe, invoke as invokeNative } from './binding.mjs';
+ import { ENGINE_CLAIM } from './caller.mjs';
++import { createPhoneControl } from './phone-control.mjs';
+ import { browserFileWriter } from '../../runtime/action-command.mjs';
+ 
+ // These are the engine's own tools, so every call from here claims the engine.
+@@ -439,33 +440,7 @@ const openUrl = defineTool({
+   execute: async (args) => invoke('open', 'url', { url: args.url }),
+ });
+ 
+-const ICTRL_STATUS_URL = 'http://127.0.0.1:8200/whoami';
+-
+-async function ictrlStatus() {
+-  try {
+-    const response = await fetch(ICTRL_STATUS_URL, {
+-      cache: 'no-store',
+-      signal: AbortSignal.timeout(1800),
+-    });
+-    if (!response.ok) return { state: 'stopped', httpStatus: response.status };
+-    const body = await response.text();
+-    let service = body;
+-    try { service = JSON.parse(body); } catch {}
+-    return { state: 'ready', service };
+-  } catch (error) {
+-    return { state: 'stopped', reason: error?.message ?? String(error) };
+-  }
+-}
+-
+-async function waitForICTRL(wantReady, timeoutMs) {
+-  const deadline = Date.now() + timeoutMs;
+-  let status = await ictrlStatus();
+-  while ((status.state === 'ready') !== wantReady && Date.now() < deadline) {
+-    await new Promise((resolve) => setTimeout(resolve, 750));
+-    status = await ictrlStatus();
+-  }
+-  return status;
+-}
++const controlPhone = createPhoneControl({ invoke });
+ 
+ /// The whole start/check/wait transition is one tool call. The model cannot continue and claim
+ /// failure while iCTRL is still launching: this promise settles only after /whoami is actually
+@@ -473,15 +448,17 @@ async function waitForICTRL(wantReady, timeoutMs) {
+ const phoneControl = defineTool({
+   name: 'phone_control_service',
+   description:
+-    'Check, start or stop the separately installed iCTRL phone-control service. Always call '
++    'Automatically start the installed iCTRL service when asked to control this phone. You can '
++    + 'launch it directly from this conversation; never ask the user to open it manually first. '
++    + 'Use start when the user only wants the service enabled and left running. Always call '
+     + '`ensure_ready` immediately before using iCTRL. It starts the runner at most once and waits '
+     + 'for its real localhost /whoami response, so do not use open_url, curl loops or fixed sleeps '
+     + 'to start it. A timeout means the service is not ready and no screen actions may be attempted.',
+   parameters: {
+     action: {
+       type: 'string',
+-      enum: ['status', 'ensure_ready', 'stop'],
+-      description: 'read its real state, make it ready and wait, or request that it stop',
++      enum: ['status', 'start', 'ensure_ready', 'stop'],
++      description: 'status reads state; start enables and leaves running; ensure_ready starts for a task and waits; stop requests shutdown',
+       required: true,
+     },
+   },
+@@ -491,25 +468,10 @@ const phoneControl = defineTool({
+       if (value.state === 'ready') return text(`iCTRL is ready${value.started ? ' (started for this task)' : ''}.`);
+       if (value.state === 'stopped') return text('iCTRL is stopped.');
+       if (value.state === 'stopping') return text('iCTRL received the stop request; iOS may still require the user to confirm its notification.');
+-      return text(`iCTRL did not become ready within ${value.waitedSeconds ?? 30} seconds. Do not operate the screen.`);
++      return text(`iCTRL did not become ready within ${value.waitedSeconds ?? 45} seconds. Check unlock, system authorization, DDI and signing. Do not operate the screen.`);
+     },
+   },
+-  execute: async (args) => {
+-    const before = await ictrlStatus();
+-    if (args.action === 'status' || (args.action === 'ensure_ready' && before.state === 'ready')) return before;
+-    const callback = `${process.env.FISH_POCKET_URL_SCHEME || 'fishpocket'}://`;
+-    if (args.action === 'stop') {
+-      if (before.state !== 'ready') return { state: 'stopped' };
+-      await invoke('phoneControl', 'service', { action: 'stop', callback });
+-      const after = await waitForICTRL(false, 8000);
+-      return after.state === 'ready' ? { state: 'stopping' } : after;
+-    }
+-    await invoke('phoneControl', 'service', { action: 'start', callback });
+-    const after = await waitForICTRL(true, 30000);
+-    return after.state === 'ready'
+-      ? { ...after, started: true }
+-      : { state: 'timeout', waitedSeconds: 30, reason: after.reason };
+-  },
++  execute: args => controlPhone(args.action),
+ });
+ 
+ const nlp = defineTool({
+diff --git a/engine/skills/ios-environment/SKILL.md b/engine/skills/ios-environment/SKILL.md
+index d012336..243869c 100644
+--- a/engine/skills/ios-environment/SKILL.md
++++ b/engine/skills/ios-environment/SKILL.md
+@@ -179,7 +179,7 @@ The phone's own services (calendar, Reminders, photos, location, Apple Health, H
+ 
+ ## Other apps
+ 
+-**iCTRL** is a separate app the user can install to tap, type and read other apps' screens. A Bot's `list_capabilities` lists the team's shared items. To find out whether iCTRL is available on this phone, read `references/phone-control.md` and check the local service's `/whoami` before answering. The same guide covers connecting, pairing when required, and how this app records your actions.
++**iCTRL** is a separate app the user can install to tap, type and read other apps' screens. The visible `phone_control_service` tool starts it from this conversation and waits for readiness. Use `start` to enable it on request, or `ensure_ready` before screen actions. A Bot's `list_capabilities` lists the team's shared items. Read `references/phone-control.md` before operating the screen. The same guide covers connecting, pairing when required, and how this app records your actions.
+ 
+ Rules that hold even before you read it:
+ 
+diff --git a/engine/skills/ios-environment/references/phone-control.md b/engine/skills/ios-environment/references/phone-control.md
+index 9786ecf..5ba388b 100644
+--- a/engine/skills/ios-environment/references/phone-control.md
++++ b/engine/skills/ios-environment/references/phone-control.md
+@@ -17,11 +17,14 @@ If the user asks you to operate another app, check first whether one of the abov
+ 
+ The service listens on `http://127.0.0.1:8200`, on this phone only. Immediately before the first
+ iCTRL screen action in every task, call `phone_control_service` with `action: ensure_ready`.
++This is a visible conversation tool. Use it directly when they ask to control the phone.
++If they only ask to enable iCTRL, call `action: start`; this leaves it running after your reply.
++Do not tell them to start it manually before you have tried this tool.
+ 
+ - **ready**: the tool received the service's real `/whoami` answer. Go on.
+ - **timeout**: do not try any screen action and do not claim that the service was ready. Return to
+   this app and explain that iCTRL may be missing, expired, unmounted or waiting for its one-time
+-  pairing approval. The tool already tried to start it once and waited 30 seconds; do not retry it
++  pairing approval. The tool already tried to start it once and waited 45 seconds; do not retry it
+   in a loop.
+ - Never start iCTRL with `open_url`, a shell command, a raw `ictrl://` link, a fixed sleep, or your
+   own `curl` polling loop. The dedicated tool owns the status → one start → readiness wait state
+@@ -54,7 +57,7 @@ The only exception: the user asked to be left in the other app when you finish.
+ 
+ If returning fails (the service stopped, the call errors), say so in your reply anyway.
+ 
+-If `ensure_ready` had to start iCTRL for this turn, the app records ownership and requests `ictrl://stop` after the turn ends or after you return here to wait for the user. A service that was already running is left alone. iCTRL may still require the user to long-press its stop notification; that confirmation cannot be bypassed.
++If `ensure_ready` had to start iCTRL for this turn, the app records ownership and requests `ictrl://stop` after the turn ends. Its startup callback returning to this app is not a reason to stop. Explicit `start` requests leave it running. A service that was already running is left alone. iCTRL may still require the user to long-press its stop notification; that confirmation cannot be bypassed.
+ 
+ ## Recording
+ 
+diff --git a/engine/test/device-cli.test.mjs b/engine/test/device-cli.test.mjs
+index 2dfc3b4..ea8dd47 100644
+--- a/engine/test/device-cli.test.mjs
++++ b/engine/test/device-cli.test.mjs
+@@ -83,6 +83,19 @@ test('one device --help is enough to pick a capability and an action, and a wron
+   assert.throws(() => parse('calender', 'list'), /unavailable in this conversation[\s\S]*calendar list\|/);
+ });
+ 
++test('phone control is visible in ordinary and restored conversation tool sets', async t => {
++  const { ctx, tools, makeAgent, resolve } = await setup(t);
++  registerDeviceTools(ctx, [TOOLS.phoneControl, TOOLS.notify]);
++  for (const id of ['ordinary', 'restored']) {
++    const agent = makeAgent(id);
++    const step = await resolve(agent);
++    try {
++      assert.equal(step.view(agent).get('phone_control_service'), TOOLS.phoneControl);
++      assert.equal(step.view(agent).get('notify'), TOOLS.notify);
++    } finally { step.dispose(); }
++  }
++});
++
+ test('first and fifth device calls and a restored agent keep the original model tool set', async t => {
+   const { ctx, tools, makeAgent, resolve, run } = await setup(t);
+   const a = makeAgent('a'), b = makeAgent('b');
+diff --git a/engine/test/phone-control.test.mjs b/engine/test/phone-control.test.mjs
+new file mode 100644
+index 0000000..ca69aae
+--- /dev/null
++++ b/engine/test/phone-control.test.mjs
+@@ -0,0 +1,79 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { createServer } from 'node:http';
++import { createPhoneControl, probeICTRL } from '../plugins/ios-native/phone-control.mjs';
++
++const ready = { state: 'ready', service: { device_id: 'fixture' } };
++const stopped = { state: 'stopped' };
++function fixture(sequence) {
++  let time = 0;
++  const calls = [];
++  const control = createPhoneControl({
++    status: async () => sequence.length > 1 ? sequence.shift() : sequence[0],
++    invoke: async (...args) => { calls.push(args); },
++    sleep: async ms => { time += ms; }, now: () => time, timeout: 2250,
++  });
++  return { control, calls };
++}
++test('a stopped service is launched once and awaited until real readiness', async () => {
++  const { control, calls } = fixture([stopped, stopped, stopped, ready]);
++  assert.equal((await control('ensure_ready')).state, 'ready');
++  assert.equal(calls.length, 1);
++  assert.equal(calls[0][2].owned, true);
++});
++test('a running service is reused without taking ownership', async () => {
++  const { control, calls } = fixture([ready]);
++  assert.equal((await control('ensure_ready')).state, 'ready');
++  assert.deepEqual(calls, []);
++});
++test('explicit start leaves the service running after the reply', async () => {
++  const { control, calls } = fixture([stopped, ready]);
++  assert.equal((await control('start')).state, 'ready');
++  assert.equal(calls[0][2].owned, false);
++  assert.equal(calls[1][2].action, 'retain');
++});
++test('explicit start also retains a service started by an earlier task', async () => {
++  const { control, calls } = fixture([ready]);
++  await control('start');
++  assert.deepEqual(calls.map(c => c[2].action), ['retain']);
++});
++test('concurrent turns share one launch', async () => {
++  const { control, calls } = fixture([stopped, stopped, ready]);
++  const values = await Promise.all([control('ensure_ready'), control('ensure_ready'), control('start')]);
++  assert.ok(values.every(v => v.state === 'ready'));
++  assert.equal(calls.filter(c => c[2].action === 'start').length, 1);
++  assert.equal(calls.at(-1)[2].action, 'retain');
++});
++test('failed readiness does not claim success or repeatedly launch', async () => {
++  const { control, calls } = fixture([stopped]);
++  assert.equal((await control('ensure_ready')).state, 'timeout');
++  assert.equal(calls.length, 1);
++});
++test('stop waits for an in-flight launch before requesting shutdown', async () => {
++  const { control, calls } = fixture([stopped, ready, ready, stopped]);
++  const [started, ended] = await Promise.all([control('ensure_ready'), control('stop')]);
++  assert.equal(started.state, 'ready');
++  assert.equal(ended.state, 'stopped');
++  assert.deepEqual(calls.map(c => c[2].action), ['start', 'stop']);
++});
++test('native open failure propagates and does not latch a failed launch', async () => {
++  let attempts = 0;
++  const control = createPhoneControl({ status: async () => stopped, invoke: async () => {
++    attempts++; throw new Error('system refused launch');
++  } });
++  await assert.rejects(control('start'), /system refused/);
++  await assert.rejects(control('start'), /system refused/);
++  assert.equal(attempts, 2);
++});
++test('loopback probe accepts only a real iCTRL identity and times out stalled bodies', async t => {
++  const server = createServer((req, res) => {
++    if (req.url === '/slow') { res.writeHead(200); res.write('{'); return; }
++    res.end(req.url === '/valid' ? JSON.stringify(ready.service) : '<html>proxy response</html>');
++  });
++  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
++  t.after(() => { server.closeAllConnections(); server.close(); });
++  const url = path => `http://127.0.0.1:${server.address().port}/${path}`;
++  assert.equal((await probeICTRL(url('valid'))).state, 'ready');
++  assert.equal((await probeICTRL(url('invalid'))).state, 'stopped');
++  assert.equal((await probeICTRL(url('slow'), 80)).state, 'stopped');
++});
+diff --git a/native/ios-native/caps_open.m b/native/ios-native/caps_open.m
+index 08db4f3..9f289f8 100644
+--- a/native/ios-native/caps_open.m
++++ b/native/ios-native/caps_open.m
+@@ -83,6 +83,11 @@ static void open_url(NSDictionary *args, DshNativeReply reply) {
+ /// phone-control state machine, which probes readiness and stops only sessions it started.
+ static void control_service(NSDictionary *args, DshNativeReply reply) {
+   NSString *action = args[@"action"];
++  if ([action isEqualToString:@"retain"]) {
++    [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"phoneControlOwnedByFishPocket"];
++    reply(@{@"retained": @YES}, nil);
++    return;
++  }
+   if (![action isEqualToString:@"start"] && ![action isEqualToString:@"stop"]) {
+     reply(nil, @"phone control needs action 'start' or 'stop'");
+     return;
+@@ -105,7 +110,7 @@ static void control_service(NSDictionary *args, DshNativeReply reply) {
+         // Only a real native start transition makes this runner ours. An ensure-ready call that
+         // found /whoami already responding never reaches here, so the app will not later stop a
+         // service the user (or another app) had opened.
+-        [NSUserDefaults.standardUserDefaults setBool:[action isEqualToString:@"start"]
++        [NSUserDefaults.standardUserDefaults setBool:([action isEqualToString:@"start"] && [args[@"owned"] boolValue])
+                                                forKey:@"phoneControlOwnedByFishPocket"];
+         reply(@{@"opened": @YES, @"action": action}, nil);
+       } else {
+diff --git a/scripts/build-import-ipa.sh b/scripts/build-import-ipa.sh
+index 19c536f..6746c57 100644
+--- a/scripts/build-import-ipa.sh
++++ b/scripts/build-import-ipa.sh
+@@ -49,8 +49,7 @@ xcrun lipo -verify_arch arm64 "$app/$executable"
+ /usr/libexec/PlistBuddy -c 'Delete :UISupportedDevices' "$info" 2>/dev/null || true
+ 
+ # Keep only the Live Activity extension. The share extension and Watch app need
+-# extra profiles and are not part of this sideload build. A second no-extension
+-# package is produced below for signers that cannot recursively sign an appex.
++# extra profiles and are not part of this sideload build.
+ live="$app/PlugIns/DshLiveActivity.appex"
+ if [[ ! -d "$live" ]]; then
+   echo "The Live Activity extension was not built." >&2
