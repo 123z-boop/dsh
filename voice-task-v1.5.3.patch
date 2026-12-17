@@ -416,7 +416,7 @@ index 7e361d7..6887aa7 100644
          configuration.httpCookieAcceptPolicy = .never
          configuration.timeoutIntervalForRequest = 600
 diff --git a/app/DshIOS/Core/StreamMux.swift b/app/DshIOS/Core/StreamMux.swift
-index 3c3e742..0fd7d3c 100644
+index 3c3e742..bd038ee 100644
 --- a/app/DshIOS/Core/StreamMux.swift
 +++ b/app/DshIOS/Core/StreamMux.swift
 @@ -8,6 +8,7 @@ import Foundation
@@ -486,7 +486,7 @@ index 3c3e742..0fd7d3c 100644
      }
  
      private func send(_ frame: JSON) async throws {
-@@ -122,8 +138,8 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
+@@ -122,16 +138,19 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
  
      /// The socket closed: every stream on it ends with the failure, and the next open reconnects.
      private func drop(_ task: URLSessionWebSocketTask, _ error: Error) {
@@ -495,8 +495,20 @@ index 3c3e742..0fd7d3c 100644
 +        let (continuations, pending, session) = lock.withLock { () -> ([AsyncThrowingStream<JSON, Error>.Continuation], [CheckedContinuation<Void, Error>], URLSession?) in
 +            guard self.task === task else { return ([], [], nil) }
              self.task = nil
++            let session = transportSession
++            transportSession = nil
              opened = false
              let all = Array(streams.values)
+             streams.removeAll()
+             let waiting = waiters
+             waiters.removeAll()
+-            return (all, waiting)
++            return (all, waiting, session)
+         }
++        session?.invalidateAndCancel()
+         continuations.forEach { $0.finish(throwing: error) }
+         pending.forEach { $0.resume(throwing: error) }
+     }
 diff --git a/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift b/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
 index 08e48dc..4db67f4 100644
 --- a/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
