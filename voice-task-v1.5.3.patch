@@ -29,7 +29,7 @@ index 2963b97..833473b 100644
  安装包只保留 Live Activity 扩展，灵动岛显示状态、步骤和时长，锁屏卡保持最简；同时移除分享扩展和 Watch App并实体化 npm 符号链接。打包按 Framework → Live Activity 扩展 → 主 App 的嵌套顺序写入并严格校验 4KB 代码页临时签名。签名工具仍须用同一证书替换所有临时签名，并为主 App 和 Live Activity 扩展嵌入匹配的描述文件。安装包本身不是可直接安装的 Apple 正式签名包。
  
 diff --git a/app/DshIOS/BackgroundKeeper.swift b/app/DshIOS/BackgroundKeeper.swift
-index fa6a34b..7aaad62 100644
+index fa6a34b..aa0528b 100644
 --- a/app/DshIOS/BackgroundKeeper.swift
 +++ b/app/DshIOS/BackgroundKeeper.swift
 @@ -133,8 +133,8 @@ final class BackgroundKeeper {
@@ -43,7 +43,16 @@ index fa6a34b..7aaad62 100644
      private var idleSince: Date?
      /// The live `BGContinuedProcessingTask` (typed loosely: the deployment target is iOS 17).
      private var continued: AnyObject?
-@@ -166,6 +166,7 @@ final class BackgroundKeeper {
+@@ -155,6 +155,8 @@ final class BackgroundKeeper {
+         #if DEBUG
+         // Which process each later line comes from, when the log spans several launches.
+         KeepAliveDiagnostics.note("launched pid=\(ProcessInfo.processInfo.processIdentifier) probe=\(Self.probe.map { "\(Int($0.after)),\(Int($0.length))" } ?? "none")")
++        #else
++        KeepAliveDiagnostics.note("launched pid=\(ProcessInfo.processInfo.processIdentifier)")
+         #endif
+     }
+ 
+@@ -166,6 +168,7 @@ final class BackgroundKeeper {
      /// whether anything at all needs the engine. Each refresh follows engine activity, so while
      /// busy it also counts as progress.
      func update(running titles: [String], keepAlive: Bool) {
@@ -51,7 +60,7 @@ index fa6a34b..7aaad62 100644
          let hadWork = listed
          running = titles
          if keepAlive != listed { KeepAliveDiagnostics.note("work \(keepAlive ? "listed" : "none") background=\(inBackground)") }
-@@ -201,6 +202,7 @@ final class BackgroundKeeper {
+@@ -201,6 +204,7 @@ final class BackgroundKeeper {
      /// off ends a live or pending task; turning it on applies from the next time
      /// the app leaves the screen (requests can only be submitted in the foreground).
      func settingsChanged() {
@@ -59,7 +68,7 @@ index fa6a34b..7aaad62 100644
          if !continuedEnabled { finishContinued() }
          guard inBackground else {
              runState = enabled ? .foreground : .disabled
-@@ -245,6 +247,7 @@ final class BackgroundKeeper {
+@@ -245,6 +249,7 @@ final class BackgroundKeeper {
      func setCallActive(_ active: Bool) {
          let wasActive = callActive
          callActive = active
@@ -67,7 +76,7 @@ index fa6a34b..7aaad62 100644
          KeepAliveDiagnostics.note("call \(active ? "on" : "off") busy=\(busy)")
          if active {
              idleSince = nil
-@@ -278,7 +281,9 @@ final class BackgroundKeeper {
+@@ -278,7 +283,9 @@ final class BackgroundKeeper {
              if inBackground { KeepAliveDiagnostics.note("foreground") }
              leaving = false
              inBackground = false
@@ -77,7 +86,7 @@ index fa6a34b..7aaad62 100644
              stopKeeping()
              runState = enabled ? .foreground : .disabled
              endGrace()
-@@ -299,6 +304,9 @@ final class BackgroundKeeper {
+@@ -299,6 +306,9 @@ final class BackgroundKeeper {
              leftAt = Date()
              #endif
              beginGrace()
@@ -87,7 +96,7 @@ index fa6a34b..7aaad62 100644
              KeepAliveDiagnostics.note("background busy=\(busy) enabled=\(enabled) onDemand=\(onDemand) call=\(callActive)")
              // Nothing to keep: the grace lets the engine finish what it is writing, then the
              // system suspends the app. Work that turns up within it still starts the audio.
-@@ -326,9 +334,10 @@ final class BackgroundKeeper {
+@@ -326,9 +336,10 @@ final class BackgroundKeeper {
              // work the cached list missed (an automation, a session not on screen).
              leaving = !inBackground
              if leaving {
@@ -99,7 +108,7 @@ index fa6a34b..7aaad62 100644
                  startContinued()
              }
              Task { await refresh?() }
-@@ -338,7 +347,7 @@ final class BackgroundKeeper {
+@@ -338,7 +349,7 @@ final class BackgroundKeeper {
      // MARK: Keeping alive
  
      private func startAudio() {
@@ -108,7 +117,7 @@ index fa6a34b..7aaad62 100644
          runState = .starting
          if let error = audio.start() {
              runState = .failed(error.localizedDescription)
-@@ -354,6 +363,8 @@ final class BackgroundKeeper {
+@@ -354,6 +365,8 @@ final class BackgroundKeeper {
      }
  
      private func beginIdleAllowance() {
@@ -117,7 +126,7 @@ index fa6a34b..7aaad62 100644
          idleSince = Date()
          idleTask?.cancel()
          idleTask = nil
-@@ -416,7 +427,10 @@ final class BackgroundKeeper {
+@@ -416,7 +429,10 @@ final class BackgroundKeeper {
          pollTask?.cancel()
          pollTask = Task {
              while !Task.isCancelled {
@@ -128,7 +137,7 @@ index fa6a34b..7aaad62 100644
                  // A gap between these lines is time the app spent suspended.
                  KeepAliveDiagnostics.note("awake busy=\(busy) audio=\(audio.playing)")
                  try? await Task.sleep(for: .seconds(10))
-@@ -431,7 +445,7 @@ final class BackgroundKeeper {
+@@ -431,7 +447,7 @@ final class BackgroundKeeper {
      }
  
      private func startContinued() {
@@ -137,7 +146,7 @@ index fa6a34b..7aaad62 100644
          // Info.plist permits `<prefix>.*`; handlers are registered per concrete
          // identifier (registering the wildcard itself is not supported), and
          // continued-processing handlers may be registered after launch.
-@@ -455,7 +469,7 @@ final class BackgroundKeeper {
+@@ -455,7 +471,7 @@ final class BackgroundKeeper {
      private func run(_ task: BGTask) {
          guard let task = task as? BGContinuedProcessingTask else { return }
          submitted = nil
@@ -146,7 +155,7 @@ index fa6a34b..7aaad62 100644
              task.setTaskCompleted(success: true)
              return
          }
-@@ -500,86 +514,168 @@ final class BackgroundKeeper {
+@@ -500,86 +516,168 @@ final class BackgroundKeeper {
  @MainActor
  private final class SilentAudio {
      private var engine: AVAudioEngine?
@@ -363,7 +372,7 @@ index fa6a34b..7aaad62 100644
      private static let queue = DispatchQueue(label: "keepalive.diagnostics")
      private static let formatter: ISO8601DateFormatter = {
          let formatter = ISO8601DateFormatter()
-@@ -588,12 +684,10 @@ enum KeepAliveDiagnostics {
+@@ -588,12 +686,10 @@ enum KeepAliveDiagnostics {
      }()
      private static let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
          .appendingPathComponent("keepalive-diagnostics.log")
@@ -376,13 +385,118 @@ index fa6a34b..7aaad62 100644
          let text = "\(formatter.string(from: Date())) \(line)\n"
          queue.async {
              guard let file else { return }
-@@ -610,6 +704,5 @@ enum KeepAliveDiagnostics {
+@@ -610,6 +706,5 @@ enum KeepAliveDiagnostics {
                  try? Data(text.utf8).write(to: file)
              }
          }
 -        #endif
      }
  }
+diff --git a/app/DshIOS/Core/EngineClient.swift b/app/DshIOS/Core/EngineClient.swift
+index 7e361d7..6887aa7 100644
+--- a/app/DshIOS/Core/EngineClient.swift
++++ b/app/DshIOS/Core/EngineClient.swift
+@@ -18,6 +18,10 @@ final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate
+     let launchURL: URL
+     /// The session cookie, sent explicitly (it is named after host:port and set on a 303).
+     private(set) var cookieHeader: String?
++    var isLoopback: Bool {
++        guard let host = origin.host?.lowercased() else { return false }
++        return host == "localhost" || host == "::1" || host == "[::1]" || host == "127.0.0.1"
++    }
+ 
+     init(launchURL: URL) {
+         self.launchURL = launchURL
+@@ -27,6 +31,7 @@ final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate
+         origin = components.url!
+         super.init()
+         let configuration = URLSessionConfiguration.ephemeral
++        if isLoopback { configuration.connectionProxyDictionary = [:] }
+         configuration.httpShouldSetCookies = false
+         configuration.httpCookieAcceptPolicy = .never
+         configuration.timeoutIntervalForRequest = 600
+diff --git a/app/DshIOS/Core/StreamMux.swift b/app/DshIOS/Core/StreamMux.swift
+index 3c3e742..0fd7d3c 100644
+--- a/app/DshIOS/Core/StreamMux.swift
++++ b/app/DshIOS/Core/StreamMux.swift
+@@ -8,6 +8,7 @@ import Foundation
+ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegate {
+     private let client: EngineClient
+     private var task: URLSessionWebSocketTask?
++    private var transportSession: URLSession?
+     private var opened = false
+     private var waiters: [CheckedContinuation<Void, Error>] = []
+     private var streams: [String: AsyncThrowingStream<JSON, Error>.Continuation] = [:]
+@@ -56,28 +57,43 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
+     }
+ 
+     private func socket() async throws -> URLSessionWebSocketTask {
+-        if let task = lock.withLock({ opened ? self.task : nil }) { return task }
+-        if lock.withLock({ task == nil }) {
++        // Atomically pick one transport. Concurrent subscriptions share the same handshake.
++        let (socket, created) = lock.withLock { () -> (URLSessionWebSocketTask, Bool) in
++            if let task { return (task, false) }
+             var components = URLComponents(url: client.origin, resolvingAgainstBaseURL: false)!
+             components.scheme = components.scheme == "https" ? "wss" : "ws"
+             components.path = "/api/remote.mux"
+-            let request = client.request(components.url!)
+-            let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+-            let task = session.webSocketTask(with: request)
+-            task.maximumMessageSize = 64 * 1024 * 1024
+-            lock.withLock { self.task = task }
+-            task.resume()
+-            receive(on: task)
++            let configuration = URLSessionConfiguration.ephemeral
++            if client.isLoopback { configuration.connectionProxyDictionary = [:] }
++            let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
++            let next = session.webSocketTask(with: client.request(components.url!))
++            next.maximumMessageSize = 64 * 1024 * 1024
++            transportSession = session
++            task = next
++            return (next, true)
+         }
+-        try await withCheckedThrowingContinuation { continuation in
+-            let ready = lock.withLock { () -> Bool in
+-                if opened { return true }
++        if created {
++            socket.resume()
++            receive(on: socket)
++        }
++        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
++            let outcome = lock.withLock { () -> Int in
++                guard task === socket else { return -1 }
++                if opened { return 1 }
+                 waiters.append(continuation)
+-                return false
++                return 0
+             }
+-            if ready { continuation.resume() }
++            if outcome == 1 { continuation.resume() }
++            if outcome == -1 { continuation.resume(throwing: disconnected) }
+         }
+-        return lock.withLock { task! }
++        // The server may disconnect between didOpen and resuming this continuation.
++        // Return the selected socket without force-unwrapping mutable shared state.
++        guard lock.withLock({ task === socket && opened }) else { throw disconnected }
++        return socket
++    }
++
++    private var disconnected: EngineError {
++        EngineError(code: "WS_CLOSED", message: String(localized: "连接已断开"), detail: .null)
+     }
+ 
+     private func send(_ frame: JSON) async throws {
+@@ -122,8 +138,8 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
+ 
+     /// The socket closed: every stream on it ends with the failure, and the next open reconnects.
+     private func drop(_ task: URLSessionWebSocketTask, _ error: Error) {
+-        let (continuations, pending) = lock.withLock { () -> ([AsyncThrowingStream<JSON, Error>.Continuation], [CheckedContinuation<Void, Error>]) in
+-            guard self.task === task else { return ([], []) }
++        let (continuations, pending, session) = lock.withLock { () -> ([AsyncThrowingStream<JSON, Error>.Continuation], [CheckedContinuation<Void, Error>], URLSession?) in
++            guard self.task === task else { return ([], [], nil) }
+             self.task = nil
+             opened = false
+             let all = Array(streams.values)
 diff --git a/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift b/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
 index 08e48dc..4db67f4 100644
 --- a/app/DshIOS/PhoneControl/PhoneAutomationCoordinator.swift
@@ -462,6 +576,63 @@ index f90391e..f303442 100644
 +        await ICTRLClient.deviceID() != nil
      }
  }
+diff --git a/app/UnitTests/StreamMuxTests.swift b/app/UnitTests/StreamMuxTests.swift
+new file mode 100644
+index 0000000..bb6d147
+--- /dev/null
++++ b/app/UnitTests/StreamMuxTests.swift
+@@ -0,0 +1,51 @@
++import Foundation
++import Network
++
++/// A local server rejects each WebSocket handshake. Concurrent subscriptions must fail
++/// cleanly and allow the next wave to reconnect without a force-unwrap or leaked transport.
++@main
++enum StreamMuxTests {
++    static func main() async throws {
++        let parameters = NWParameters.tcp
++        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
++        let listener = try NWListener(using: parameters)
++        listener.newConnectionHandler = { connection in
++            connection.start(queue: .global())
++            connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { _, _, _, _ in
++                let response = Data("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
++                connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
++            }
++        }
++        let port: NWEndpoint.Port = await withCheckedContinuation { continuation in
++            listener.stateUpdateHandler = { state in
++                if case .ready = state { continuation.resume(returning: listener.port!) }
++            }
++            listener.start(queue: .global())
++        }
++        defer { listener.cancel() }
++        let local = EngineClient(launchURL: URL(string: "http://127.0.0.1:\(port.rawValue)/")!)
++        precondition(local.isLoopback && local.session.configuration.connectionProxyDictionary?.isEmpty == true)
++        let remote = EngineClient(launchURL: URL(string: "https://example.com/")!)
++        precondition(!remote.isLoopback)
++        let mux = StreamMux(client: local)
++        for _ in 0..<8 {
++            let count = await withTaskGroup(of: Bool.self) { group in
++                for _ in 0..<16 {
++                    group.addTask {
++                        do {
++                            for try await _ in mux.open("test/follow", [:]) {}
++                            return false
++                        } catch { return true }
++                    }
++                }
++                var failedCleanly = 0
++                for await result in group { if result { failedCleanly += 1 } }
++                return failedCleanly
++            }
++            precondition(count == 16)
++        }
++        local.session.invalidateAndCancel()
++        remote.session.invalidateAndCancel()
++        print("StreamMux: loopback proxy bypass and 128 concurrent failed/reconnected streams passed")
++    }
++}
 diff --git a/app/project.yml b/app/project.yml
 index 4d53182..98266d8 100644
 --- a/app/project.yml
@@ -853,3 +1024,12 @@ index 19c536f..6746c57 100644
  live="$app/PlugIns/DshLiveActivity.appex"
  if [[ ! -d "$live" ]]; then
    echo "The Live Activity extension was not built." >&2
+diff --git a/scripts/test-swift-units.sh b/scripts/test-swift-units.sh
+index e3a2034..d7f7000 100755
+--- a/scripts/test-swift-units.sh
++++ b/scripts/test-swift-units.sh
+@@ -21,3 +21,4 @@ run BareLinksTests app/DshIOS/Core/BareLinks.swift
+ run BottomDocksTests app/DshIOS/Core/BottomDocks.swift
+ run CallFarewellTests app/DshIOS/Call/CallFarewell.swift
+ run ThinkingLevelTests app/DshIOS/Models/ThinkingLevel.swift
++run StreamMuxTests app/DshIOS/Core/JSON.swift app/DshIOS/Core/EngineClient.swift app/DshIOS/Core/StreamMux.swift
