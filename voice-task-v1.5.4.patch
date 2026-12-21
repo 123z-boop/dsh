@@ -570,7 +570,7 @@ index 5502440..b564b1c 100644
      // MARK: Rows
 diff --git a/app/UnitTests/ChatSearchTests.swift b/app/UnitTests/ChatSearchTests.swift
 new file mode 100644
-index 0000000..c2a9772
+index 0000000..d179c58
 --- /dev/null
 +++ b/app/UnitTests/ChatSearchTests.swift
 @@ -0,0 +1,91 @@
@@ -583,7 +583,7 @@ index 0000000..c2a9772
 +    let detail: JSON
 +    var errorDescription: String? { message }
 +}
-+struct SessionSummary { let id: String; var blank = false; var isSubagent = false }
++struct SessionSummary { let id: String; var blank = false; var isSubagent = false; var updatedAt = Date() }
 +struct BotInfo {
 +    let id: String; let name: String; let chatSessions: [String]
 +}
