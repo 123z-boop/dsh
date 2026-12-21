@@ -1,0 +1,989 @@
+diff --git a/app/DshIOS/Core/WhatsNew.swift b/app/DshIOS/Core/WhatsNew.swift
+index 8c23963..1c4a087 100644
+--- a/app/DshIOS/Core/WhatsNew.swift
++++ b/app/DshIOS/Core/WhatsNew.swift
+@@ -68,6 +68,11 @@ enum WhatsNew {
+     /// Newest first. Until the app reaches an entry's version (and build, when it names one),
+     /// the entry is not shown. Entries of one version are shown together, newest first.
+     static let releases: [Release] = [
++        Release(version: "1.5.4", features: [
++            Feature(symbol: "magnifyingglass",
++                    title: "搜索全部聊天内容",
++                    detail: "会话页搜索支持普通对话、Bot 私聊和群聊，包括较早的历史和已归档记录。点击结果可查看匹配消息与上下文，并打开完整会话；更多结果可继续加载。"),
++        ]),
+         Release(version: "1.5.2", features: [
+             Feature(symbol: "power",
+                     title: "会话页一键退出",
+diff --git a/app/DshIOS/Models/ChatSearch.swift b/app/DshIOS/Models/ChatSearch.swift
+new file mode 100644
+index 0000000..7acb0e4
+--- /dev/null
++++ b/app/DshIOS/Models/ChatSearch.swift
+@@ -0,0 +1,214 @@
++import Foundation
++import Observation
++
++/// Search owns detached, read-only records, never a running SessionModel.
++struct ChatSearchConversation: Identifiable, Hashable {
++    enum Kind: String { case session, bot, room }
++    let kind: Kind
++    let ownerId: String
++    let title: String
++    let sessionIds: [String]
++    var id: String { "\(kind.rawValue):\(ownerId)" }
++    var label: String {
++        switch kind { case .session: "会话"; case .bot: "Bot 私聊"; case .room: "群聊" }
++    }
++
++    @MainActor static func resolve(_ id: String, title: String?, app: AppModel) -> Self? {
++        if let bot = app.botTeam.bots.first(where: { $0.chatSessions.contains(id) }) {
++            return Self(kind: .bot, ownerId: bot.id, title: bot.name, sessionIds: bot.chatSessions)
++        }
++        // Groups use their visible ledger, not the members' internal model prompts.
++        if app.botTeam.rooms.contains(where: { $0.sessionId == id || $0.sessions.contains(id) }) { return nil }
++        if app.sessions[id]?.isSubagent == true { return nil }
++        return Self(kind: .session, ownerId: id, title: app.sessions[id].map { _ in app.title(of: id) } ?? title ?? "历史会话", sessionIds: [id])
++    }
++
++    static func room(_ room: RoomInfo) -> Self {
++        Self(kind: .room, ownerId: room.id, title: room.name, sessionIds: [room.sessionId])
++    }
++}
++
++struct ChatSearchHit: Identifiable, Hashable {
++    let conversation: ChatSearchConversation
++    let json: JSON
++    var sessionId: String { json["sessionId"].string ?? conversation.sessionIds.first ?? "" }
++    var seq: Int { json["seq"].int ?? 0 }
++    var id: String { "\(conversation.id):\(sessionId):\(seq)" }
++    var text: String { json["text"].string ?? json["snippet"].string ?? "" }
++    var speaker: String { json["name"].string ?? (json["botId"].string != nil ? "Bot" : json["type"].string == "assistant/message" ? "助手" : "我") }
++    var time: Date { Date(timeIntervalSince1970: (json["time"].double ?? 0) / 1000) }
++    func preview(query: String, limit: Int = 500) -> String {
++        let content = text
++        guard content.count > limit else { return content }
++        let term = query.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? query
++        let match = content.range(of: term, options: .caseInsensitive)?.lowerBound ?? content.startIndex
++        let start = content.index(match, offsetBy: -60, limitedBy: content.startIndex) ?? content.startIndex
++        let end = content.index(start, offsetBy: limit, limitedBy: content.endIndex) ?? content.endIndex
++        return (start == content.startIndex ? "" : "…") + content[start..<end] + (end == content.endIndex ? "" : "…")
++    }
++}
++
++@MainActor
++enum ChatSearchAPI {
++    static func read(_ params: [String: String], app: AppModel) async throws -> JSON {
++        let client = app.client
++        var url = URLComponents(url: client.origin.appendingPathComponent("api/ios-chat-search"), resolvingAgainstBaseURL: false)!
++        url.queryItems = params.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
++        let (data, response) = try await client.session.data(for: client.request(url.url!))
++        let value = try JSON.parse(data)
++        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
++            let code = value["error"]["code"].string ?? "CHAT_SEARCH"
++            let message = code.contains("STALE_CURSOR") ? "聊天记录已更新，请重新搜索" : "读取聊天记录失败，请重试"
++            throw EngineError(code: code, message: message, detail: value["error"])
++        }
++        try Task.checkCancellation()
++        return value
++    }
++
++    /// Bound parallel cold reads so a large Bot history does not exhaust memory.
++    static func batch(_ ids: [String], operation: @escaping @MainActor (String) async throws -> JSON) async -> [(String, JSON?, String?)] {
++        var results: [(String, JSON?, String?)] = []
++        for offset in stride(from: 0, to: ids.count, by: 4) {
++            if Task.isCancelled { break }
++            let chunk = Array(ids[offset..<min(offset + 4, ids.count)])
++            await withTaskGroup(of: (String, JSON?, String?).self) { group in
++                for id in chunk {
++                    group.addTask {
++                        do { return (id, try await operation(id), nil) }
++                        catch { return (id, nil, error.localizedDescription) }
++                    }
++                }
++                for await result in group { results.append(result) }
++            }
++        }
++        return results
++    }
++}
++
++@MainActor @Observable
++final class ChatSearchModel {
++    var matches: [ChatSearchHit] = []
++    var loading = false
++    var error: String?
++    var nextCursor: String?
++    private var generation = UUID()
++    private(set) var query = ""
++
++    func search(_ raw: String, app: AppModel) async {
++        let token = UUID(); generation = token
++        query = raw.trimmingCharacters(in: .whitespacesAndNewlines)
++        matches = []; error = nil; nextCursor = nil; loading = !query.isEmpty
++        guard !query.isEmpty else { return }
++        guard query.count <= 200 else { error = "搜索内容最多 200 个字符"; loading = false; return }
++        do { try await Task.sleep(for: .milliseconds(300)); try Task.checkCancellation() } catch { return }
++        // Refresh ownership before searching: include hidden Bots and all older parts.
++        await app.botTeam.refreshState()
++        guard generation == token, !Task.isCancelled else { return }
++        let rooms = app.botTeam.rooms
++        let query = self.query
++        async let groupPages = ChatSearchAPI.batch(rooms.map(\.id)) { id in
++            try await app.botTeam.call("group-search", ["roomId": .string(id), "query": .string(query)])
++        }
++        await page(app: app, token: token)
++        let groups = await groupPages
++        guard generation == token, !Task.isCancelled else { return }
++        for (id, value, failure) in groups {
++            if let failure { error = "部分群聊搜索失败，可重试。\(failure)" }
++            guard let value, let room = rooms.first(where: { $0.id == id }), let first = value["results"].array.first else { continue }
++            append(ChatSearchHit(conversation: .room(room), json: first))
++        }
++        loading = false
++    }
++
++    func more(app: AppModel) async {
++        guard !loading, nextCursor != nil else { return }
++        let token = generation
++        loading = true
++        await page(app: app, token: token)
++        if token == generation { loading = false }
++    }
++
++    private func page(app: AppModel, token: UUID) async {
++        var params = ["query": query]
++        if let nextCursor { params["cursor"] = nextCursor }
++        do {
++            let page = try await ChatSearchAPI.read(params, app: app)
++            guard generation == token, !Task.isCancelled else { return }
++            if !page["warnings"].array.isEmpty { error = "部分会话记录读取失败，其他结果仍可查看。请重试。" }
++            for json in page["items"].array {
++                guard let id = json["sessionId"].string,
++                      let conversation = ChatSearchConversation.resolve(id, title: json["title"].string, app: app) else { continue }
++                append(ChatSearchHit(conversation: conversation, json: json))
++            }
++            nextCursor = page["nextCursor"].string
++        } catch {
++            if generation == token, !Task.isCancelled { self.error = error.localizedDescription }
++        }
++    }
++
++    private func append(_ hit: ChatSearchHit) {
++        if !matches.contains(where: { $0.conversation.id == hit.conversation.id }) { matches.append(hit) }
++    }
++
++    func titles(app: AppModel) -> [ChatSearchConversation] {
++        guard !query.isEmpty else { return [] }
++        let sessions = app.sessions.values.filter { !$0.blank && !$0.isSubagent && !app.botTeam.teamSessionIds.contains($0.id) }
++            .sorted { $0.updatedAt > $1.updatedAt }
++            .compactMap { ChatSearchConversation.resolve($0.id, title: nil, app: app) }
++        let bots = app.botTeam.bots.map { ChatSearchConversation(kind: .bot, ownerId: $0.id, title: $0.name, sessionIds: $0.chatSessions) }
++        return (sessions + bots + app.botTeam.rooms.map(ChatSearchConversation.room)).filter {
++            $0.title.localizedCaseInsensitiveContains(query)
++                || ($0.kind == .session && app.workspace(of: $0.ownerId)?.displayTitle.localizedCaseInsensitiveContains(query) == true)
++        }
++    }
++}
++
++@MainActor @Observable
++final class ChatSearchMessages {
++    var hits: [ChatSearchHit] = []
++    var loading = false
++    var error: String?
++    private var cursors: [String: String] = [:]
++    private var roomBefore: Int?
++    private var roomMore = false
++    var hasMore: Bool { roomMore || !cursors.isEmpty }
++
++    func load(_ conversation: ChatSearchConversation, query: String, app: AppModel, more: Bool = false) async {
++        guard !loading else { return }
++        loading = true; error = nil
++        defer { loading = false }
++        if !more { hits = []; cursors = [:]; roomBefore = nil; roomMore = false }
++        if conversation.kind == .room {
++            do {
++                var payload: JSON = ["roomId": .string(conversation.ownerId), "query": .string(query)]
++                if more, let roomBefore { payload = .object(payload.object.merging(["before": .number(Double(roomBefore))]) { _, new in new }) }
++                let page = try await app.botTeam.call("group-search", payload)
++                try Task.checkCancellation()
++                add(page["results"].array.map { ChatSearchHit(conversation: conversation, json: $0) })
++                roomBefore = page["results"].array.last?["seq"].int
++                roomMore = page["hasMore"].bool == true
++            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
++            return
++        }
++        let pending = more ? conversation.sessionIds.filter { cursors[$0] != nil } : conversation.sessionIds
++        let oldCursors = cursors
++        let pages = await ChatSearchAPI.batch(pending) { id in
++            var params = ["sessionId": id, "query": query]
++            if more, let cursor = oldCursors[id] { params["cursor"] = cursor }
++            return try await ChatSearchAPI.read(params, app: app)
++        }
++        guard !Task.isCancelled else { return }
++        for (id, page, failure) in pages {
++            if let failure { error = "部分历史读取失败，可重试。\(failure)" }
++            guard let page else { continue }
++            cursors[id] = page["nextCursor"].string
++            add(page["items"].array.map { ChatSearchHit(conversation: conversation, json: $0) })
++        }
++    }
++
++    private func add(_ incoming: [ChatSearchHit]) {
++        var ids = Set(hits.map(\.id))
++        hits.append(contentsOf: incoming.filter { ids.insert($0.id).inserted })
++        hits.sort { $0.time > $1.time }
++    }
++}
+diff --git a/app/DshIOS/Views/ChatSearchView.swift b/app/DshIOS/Views/ChatSearchView.swift
+new file mode 100644
+index 0000000..d13dcdb
+--- /dev/null
++++ b/app/DshIOS/Views/ChatSearchView.swift
+@@ -0,0 +1,191 @@
++import SwiftUI
++
++struct ChatSearchResults: View {
++    @Environment(AppModel.self) private var app
++    let model: ChatSearchModel
++    let onOpen: (ChatSearchConversation) -> Void
++
++    var body: some View {
++        let titles = model.titles(app: app)
++        if !titles.isEmpty {
++            Section("会话名称") {
++                ForEach(titles) { conversation in
++                    NavigationLink {
++                        ChatSearchMessageList(conversation: conversation, query: model.query, onOpen: onOpen)
++                    } label: {
++                        VStack(alignment: .leading, spacing: 5) {
++                            ChatSearchText(text: conversation.title, query: model.query).font(.subheadline)
++                            Text(conversation.label).font(.caption).foregroundStyle(Palette.secondary)
++                        }
++                        .padding(.vertical, 4)
++                    }
++                }
++            }
++        }
++        if !model.matches.isEmpty {
++            Section("聊天内容 · 包括 Bot 和群聊") {
++                ForEach(model.matches) { hit in
++                    NavigationLink {
++                        ChatSearchMessageList(conversation: hit.conversation, query: model.query, onOpen: onOpen)
++                    } label: {
++                        VStack(alignment: .leading, spacing: 6) {
++                            Text(hit.conversation.title).font(.subheadline.weight(.medium)).lineLimit(1)
++                            Text(hit.conversation.label).font(.caption).foregroundStyle(Palette.secondary)
++                            ChatSearchText(text: hit.preview(query: model.query), query: model.query)
++                                .font(.subheadline).lineLimit(3)
++                        }
++                        .padding(.vertical, 5)
++                    }
++                }
++            }
++        }
++        if model.loading {
++            HStack(spacing: 10) { ProgressView(); Text("正在搜索全部聊天记录…").font(.footnote) }
++        }
++        if let error = model.error {
++            ChatSearchFailure(message: error) { await model.search(model.query, app: app) }
++        } else if !model.loading, model.matches.isEmpty, titles.isEmpty {
++            Text("没有找到匹配记录").foregroundStyle(Palette.secondary)
++        }
++        if model.nextCursor != nil, !model.loading {
++            Button("加载更多会话") { Task { await model.more(app: app) } }
++        }
++    }
++}
++
++private struct ChatSearchMessageList: View {
++    @Environment(AppModel.self) private var app
++    let conversation: ChatSearchConversation
++    let query: String
++    let onOpen: (ChatSearchConversation) -> Void
++    @State private var model = ChatSearchMessages()
++
++    var body: some View {
++        List {
++            Section {
++                Button("打开完整会话") { onOpen(conversation) }
++            } footer: {
++                Text("搜索“\(query)” · \(conversation.label) · 包含较早的历史消息")
++            }
++            ForEach(model.hits) { hit in
++                NavigationLink {
++                    ChatSearchContext(hit: hit, query: query, onOpen: onOpen)
++                } label: {
++                    VStack(alignment: .leading, spacing: 7) {
++                        HStack {
++                            Text(hit.speaker).font(.caption.weight(.medium))
++                            Spacer()
++                            Text(hit.time, format: .dateTime.year().month().day().hour().minute())
++                                .font(.caption).foregroundStyle(Palette.secondary)
++                        }
++                        ChatSearchText(text: hit.preview(query: query, limit: 1000), query: query).font(.subheadline).lineLimit(5)
++                    }
++                    .padding(.vertical, 5)
++                }
++            }
++            if model.loading { ProgressView("正在读取历史…") }
++            if let error = model.error {
++                ChatSearchFailure(message: error) { await model.load(conversation, query: query, app: app) }
++            } else if !model.loading, model.hits.isEmpty {
++                Text("该会话没有匹配的消息内容").foregroundStyle(Palette.secondary)
++            }
++            if model.hasMore, !model.loading {
++                Button("加载更多匹配消息") { Task { await model.load(conversation, query: query, app: app, more: true) } }
++            }
++        }
++        .navigationTitle(conversation.title)
++        .navigationBarTitleDisplayMode(.inline)
++        .task { await model.load(conversation, query: query, app: app) }
++    }
++}
++
++private struct ChatSearchContext: View {
++    @Environment(AppModel.self) private var app
++    let hit: ChatSearchHit
++    let query: String
++    let onOpen: (ChatSearchConversation) -> Void
++    @State private var items: [JSON] = []
++    @State private var loading = true
++    @State private var error: String?
++
++    var body: some View {
++        ScrollViewReader { proxy in
++            ScrollView {
++                LazyVStack(alignment: .leading, spacing: 16) {
++                    if loading { ProgressView("正在定位消息…") }
++                    if let error { ChatSearchFailure(message: error) { await load() } }
++                    ForEach(items, id: \.self) { item in
++                        let selected = item["seq"].int == hit.seq
++                        VStack(alignment: .leading, spacing: 8) {
++                            let line = ChatSearchHit(conversation: hit.conversation, json: item)
++                            HStack {
++                                Text(selected ? "\(line.speaker) · 匹配消息" : line.speaker).font(.caption.weight(.medium))
++                                Spacer()
++                                Text(line.time, format: .dateTime.month().day().hour().minute()).font(.caption)
++                            }
++                            .foregroundStyle(Palette.secondary)
++                            ChatSearchText(text: line.text, query: query).textSelection(.enabled)
++                        }
++                        .padding(14)
++                        .frame(maxWidth: .infinity, alignment: .leading)
++                        .background(selected ? Color.accentColor.opacity(0.10) : Color.secondary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
++                        .id(item["seq"].int ?? -1)
++                    }
++                    Button("打开完整会话") { onOpen(hit.conversation) }.padding(.vertical, 10)
++                }
++                .padding()
++            }
++            .onChange(of: loading) { if !loading { proxy.scrollTo(hit.seq, anchor: .top) } }
++        }
++        .navigationTitle("聊天片段")
++        .navigationBarTitleDisplayMode(.inline)
++        .task { await load() }
++    }
++
++    private func load() async {
++        loading = true; error = nil
++        defer { loading = false }
++        do {
++            if hit.conversation.kind == .room {
++                items = [hit.json["before"], hit.json, hit.json["after"]].filter { !$0.isNull }
++            } else {
++                let page = try await ChatSearchAPI.read(["sessionId": hit.sessionId, "seq": String(hit.seq)], app: app)
++                items = page["items"].array
++            }
++        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
++    }
++}
++
++/// Literal case-insensitive highlighting; never interprets user input as regex.
++struct ChatSearchText: View {
++    let text: String
++    let query: String
++
++    var body: some View { highlighted }
++    private var highlighted: Text {
++        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init).filter { !$0.isEmpty }
++        var result = Text("")
++        var cursor = text.startIndex
++        while cursor < text.endIndex {
++            let ranges = terms.compactMap { text.range(of: $0, options: .caseInsensitive, range: cursor..<text.endIndex) }
++            guard let range = ranges.min(by: { $0.lowerBound < $1.lowerBound }) else {
++                result = result + Text(String(text[cursor...])); break
++            }
++            result = result + Text(String(text[cursor..<range.lowerBound]))
++                + Text(String(text[range])).bold().foregroundColor(.accentColor)
++            cursor = range.upperBound
++        }
++        return result
++    }
++}
++
++private struct ChatSearchFailure: View {
++    let message: String
++    let retry: () async -> Void
++    var body: some View {
++        VStack(alignment: .leading, spacing: 8) {
++            Text(message).font(.footnote).foregroundStyle(Palette.secondary)
++            Button("重新搜索") { Task { await retry() } }
++        }
++    }
++}
+diff --git a/app/DshIOS/Views/DrawerView.swift b/app/DshIOS/Views/DrawerView.swift
+index 5502440..b564b1c 100644
+--- a/app/DshIOS/Views/DrawerView.swift
++++ b/app/DshIOS/Views/DrawerView.swift
+@@ -69,9 +69,7 @@ struct DrawerView: View {
+     @State private var searchOpen = false
+     @State private var searchShown = false
+     @State private var searchActive = false
+-    @State private var remoteHits: [String: String] = [:]
+-    @State private var remoteMore = false
+-    @State private var searching = false
++    @State private var chatSearch = ChatSearchModel()
+     @State private var phoneControl = PhoneControlService()
+     @State private var miniApps = MiniAppStore.shared
+     @Environment(\.scenePhase) private var scenePhase
+@@ -95,7 +93,7 @@ struct DrawerView: View {
+             case .archived: archivedPage
+             }
+         }
+-        .task(id: search) { await searchRemote() }
++        .task(id: search) { await chatSearch.search(search, app: app) }
+         .onChange(of: groupBy) { Haptics.select() }
+         .onChange(of: selection) { revealSelection() }
+         .onChange(of: selectionRowGroupId) { revealSelection() }
+@@ -270,7 +268,7 @@ struct DrawerView: View {
+                 if search.trimmingCharacters(in: .whitespaces).isEmpty {
+                     VStack(spacing: 10) {
+                         Image(systemName: "magnifyingglass").font(.title2).foregroundStyle(Palette.ink)
+-                        Text("搜索会话标题和消息内容").font(.subheadline).foregroundStyle(Palette.secondary)
++                        Text("搜索所有对话、Bot 和群聊的消息内容").font(.subheadline).foregroundStyle(Palette.secondary)
+                     }
+                     .padding(.top, 96)
+                     .accessibilityElement(children: .combine)
+@@ -282,14 +280,15 @@ struct DrawerView: View {
+             .textInputAutocapitalization(.never)
+             .autocorrectionDisabled()
+             .searchFieldAtBottom()
+-            .modifier(SearchPageClose(action: closeSearch))
++            .toolbar {
++                ToolbarItem(placement: .topBarTrailing) { Button("完成", action: closeSearch) }
++            }
+         }
+         .inkTint()
+         .opacity(searchShown ? 1 : 0)
+         .presentationBackground(.clear)
+         .onAppear { withAnimation(.easeOut(duration: 0.2)) { searchShown = true } }
+-        // The field's own ✕ (取消 before iOS 26) is the way out.
+-        .onChange(of: searchActive) { if !searchActive { closeSearch() } }
++        // Losing keyboard focus while opening a hit must not dismiss its context.
+     }
+ 
+     private func openSearch() {
+@@ -1114,21 +1113,6 @@ struct DrawerView: View {
+         app.workspace(of: session.id)?.displayTitle ?? String(localized: "未分组")
+     }
+ 
+-    /// Title or workspace-name matches first (newest first), then content hits from `session/search`,
+-    /// at most twenty. Archived sessions count, after the others: search is how one finds anything.
+-    private var searchMatches: [SessionSummary] {
+-        let query = search.trimmingCharacters(in: .whitespaces)
+-        let pool = allSessions(includeArchived: true)
+-        let local = pool
+-            .filter { app.title(of: $0.id).localizedCaseInsensitiveContains(query) || (app.workspace(of: $0.id)?.displayTitle.localizedCaseInsensitiveContains(query) ?? false) }
+-            .sorted { $0.updatedAt > $1.updatedAt }
+-        let localIds = Set(local.map(\.id))
+-        let remote = pool.filter { remoteHits[$0.id] != nil && !localIds.contains($0.id) }
+-        let matches = local + remote
+-        let ordered = matches.filter { !app.isArchived($0.id) } + matches.filter { app.isArchived($0.id) }
+-        return Array(ordered.prefix(Self.searchLimit))
+-    }
+-
+     /// Sessions on the computers whose title, project, machine or agent says the query; live ones first.
+     private var remoteMatches: [RemoteSession] {
+         let query = search.trimmingCharacters(in: .whitespaces)
+@@ -1142,46 +1126,26 @@ struct DrawerView: View {
+ 
+     @ViewBuilder
+     private var searchResults: some View {
+-        let away = remoteMatches
+-        let matches = searchMatches
+-        ForEach(matches) { session in
+-            row(session, subtitle: place(of: session) + (remoteHits[session.id].map { " · \($0)" } ?? ""))
+-        }
+-        ForEach(away) { session in
+-            remoteRow(session, machine: true, detail: remote.place(of: session))
+-        }
+-        if searching {
+-            HStack(spacing: 8) {
+-                ProgressView().controlSize(.small)
+-                Text("正在搜索会话历史…").font(.footnote).foregroundStyle(Palette.secondary)
++        ChatSearchResults(model: chatSearch, onOpen: openSearchConversation)
++        if !remoteMatches.isEmpty {
++            Section("电脑端会话名称") {
++                ForEach(remoteMatches) { session in
++                    remoteRow(session, machine: true, detail: remote.place(of: session))
++                }
+             }
+-            .padding(.horizontal, 12)
+-            .plainRow()
+-        } else if matches.isEmpty, away.isEmpty {
+-            emptyRow("无匹配会话")
+-        } else if remoteMore || matches.count >= Self.searchLimit {
+-            Text("仅显示前 \(Self.searchLimit) 条，请缩小范围").font(.footnote).foregroundStyle(Palette.faint).padding(.horizontal, 12).plainRow()
+         }
+     }
+ 
+-    /// Message-content search, 250 ms after typing stops; a newer query cancels this one.
+-    private func searchRemote() async {
+-        remoteHits = [:]
+-        remoteMore = false
+-        let query = search.trimmingCharacters(in: .whitespaces)
+-        guard !query.isEmpty else { searching = false; return }
+-        searching = true
+-        defer { if !Task.isCancelled { searching = false } }
+-        try? await Task.sleep(for: .milliseconds(250))
+-        guard !Task.isCancelled,
+-              let value = try? await app.client.call("session/search", ["request": ["query": .string(query)]]),
+-              !Task.isCancelled else { return }
+-        var hits: [String: String] = [:]
+-        for item in value["items"].array {
+-            if let id = item["sessionId"].string { hits[id] = item["snippet"].string ?? "" }
+-        }
+-        remoteHits = hits
+-        remoteMore = value["hasMore"].bool ?? false
++    private func openSearchConversation(_ conversation: ChatSearchConversation) {
++        if conversation.kind == .session {
++            if app.isArchived(conversation.ownerId) { app.open(session: conversation.ownerId); return }
++            open(conversation.ownerId)
++            return
++        }
++        closeSearch()
++        clearFocusedSearchField()
++        search = ""
++        app.botTeam.openRequest = BotOpenRequest(route: conversation.kind == .bot ? .bot(conversation.ownerId) : .room(conversation.ownerId))
+     }
+ 
+     // MARK: Rows
+diff --git a/app/UnitTests/ChatSearchTests.swift b/app/UnitTests/ChatSearchTests.swift
+new file mode 100644
+index 0000000..c2a9772
+--- /dev/null
++++ b/app/UnitTests/ChatSearchTests.swift
+@@ -0,0 +1,91 @@
++// Isolated tests of the real search model with a local transport and Bot fixture.
++import Foundation
++
++struct EngineError: LocalizedError {
++    let code: String?
++    let message: String
++    let detail: JSON
++    var errorDescription: String? { message }
++}
++struct SessionSummary { let id: String; var blank = false; var isSubagent = false }
++struct BotInfo {
++    let id: String; let name: String; let chatSessions: [String]
++}
++struct RoomInfo { let id: String; let name: String; let sessionId: String; let sessions: [String] }
++struct Workspace { let displayTitle: String }
++@MainActor final class SearchClient {
++    let origin = URL(string: "http://localhost")!
++    let session: URLSession
++    init() {
++        let config = URLSessionConfiguration.ephemeral
++        config.protocolClasses = [SearchTransport.self]
++        session = URLSession(configuration: config)
++    }
++    func request(_ url: URL) -> URLRequest { URLRequest(url: url) }
++}
++@MainActor final class BotModel {
++    var bots = [BotInfo(id: "fish", name: "测试鱼", chatSessions: ["bot-current", "bot-old"])]
++    var rooms = [RoomInfo(id: "room", name: "群聊", sessionId: "room-current", sessions: ["room-internal"])]
++    var teamSessionIds: Set<String> { Set(bots.flatMap(\.chatSessions) + rooms.flatMap { [$0.sessionId] + $0.sessions }) }
++    func refreshState() async {}
++    func call(_ endpoint: String, _ payload: JSON) async throws -> JSON {
++        ["results": [["seq": 3, "time": 400, "text": "群聊猫咪", "botId": "fish", "name": "测试鱼"]], "hasMore": false]
++    }
++}
++@MainActor final class AppModel {
++    let client = SearchClient()
++    let botTeam = BotModel()
++    var sessions = ["normal": SessionSummary(id: "normal"), "archived": SessionSummary(id: "archived"), "child": SessionSummary(id: "child", isSubagent: true)]
++    func title(of id: String) -> String { id == "archived" ? "已归档猫咪" : "普通猫咪" }
++    func workspace(of id: String) -> Workspace? { nil }
++}
++
++final class SearchTransport: URLProtocol, @unchecked Sendable {
++    override class func canInit(with request: URLRequest) -> Bool { true }
++    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
++    override func startLoading() {
++        let params = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
++        let values = Dictionary(uniqueKeysWithValues: params.map { ($0.name, $0.value ?? "") })
++        let value: JSON
++        if let id = values["sessionId"] {
++            let seq = values["cursor"] == nil ? 5 : 2
++            value = ["items": [["sessionId": .string(id), "seq": .number(Double(seq)), "time": .number(Double(seq * 100)), "snippet": "历史猫咪"]], "nextCursor": values["cursor"] == nil && id == "bot-old" ? "older" : .null]
++        } else if values["cursor"] != nil {
++            value = ["items": [["sessionId": "bot-current", "seq": 8, "snippet": "猫咪"], ["sessionId": "archived", "seq": 4, "snippet": "猫咪"]]]
++        } else {
++            value = ["items": [["sessionId": "normal", "seq": 2, "snippet": "猫咪"], ["sessionId": "bot-old", "seq": 5, "snippet": "猫咪"]], "nextCursor": "next"]
++        }
++        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
++        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
++        client?.urlProtocol(self, didLoad: try! JSONEncoder().encode(value))
++        client?.urlProtocolDidFinishLoading(self)
++    }
++    override func stopLoading() {}
++}
++
++@main enum ChatSearchTests {
++    @MainActor static func main() async throws {
++        let app = AppModel()
++        let bot = ChatSearchConversation.resolve("bot-old", title: nil, app: app)!
++        precondition(bot.kind == .bot && bot.sessionIds == ["bot-current", "bot-old"])
++        precondition(ChatSearchConversation.resolve("room-internal", title: nil, app: app) == nil)
++        precondition(ChatSearchConversation.resolve("child", title: nil, app: app) == nil)
++        let model = ChatSearchModel()
++        await model.search("猫咪", app: app)
++        precondition(model.matches.count == 3, "normal + Bot + visible group")
++        precondition(model.titles(app: app).contains { $0.ownerId == "archived" })
++        await model.more(app: app)
++        precondition(model.matches.count == 4 && model.nextCursor == nil, "deduplicate Bot parts across pages")
++        let messages = ChatSearchMessages()
++        await messages.load(bot, query: "猫咪", app: app)
++        precondition(messages.hits.count == 2 && messages.hasMore)
++        await messages.load(bot, query: "猫咪", app: app, more: true)
++        precondition(messages.hits.count == 3 && !messages.hasMore)
++        precondition(Set(messages.hits.map(\.sessionId)) == Set(["bot-current", "bot-old"]))
++        let long = ChatSearchHit(conversation: bot, json: ["text": .string(String(repeating: "🐟", count: 700) + "猫咪命中")])
++        precondition(long.preview(query: "猫咪").contains("猫咪命中"))
++        await model.search("", app: app)
++        precondition(model.matches.isEmpty && !model.loading && model.nextCursor == nil)
++        print("ChatSearchTests passed: ownership, archived titles, group results, pagination, old Bot parts, Unicode excerpt, clearing")
++    }
++}
+diff --git a/app/project.yml b/app/project.yml
+index 98266d8..7d9da8e 100644
+--- a/app/project.yml
++++ b/app/project.yml
+@@ -26,8 +26,8 @@ settings:
+     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
+     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
+     # App Store and GitHub releases do bump it, or the update check never sees them.
+-    MARKETING_VERSION: "1.5.3"
+-    CURRENT_PROJECT_VERSION: "24"
++    MARKETING_VERSION: "1.5.4"
++    CURRENT_PROJECT_VERSION: "25"
+     # Generate the iOS 17+ semantic index used by the varied Siri voice-task phrases.
+     APP_SHORTCUTS_ENABLE_FLEXIBLE_MATCHING: YES
+     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
+diff --git a/docs/assets/architecture/app.svg b/docs/assets/architecture/app.svg
+index 8fef2ed..6ea8d1b 100644
+--- a/docs/assets/architecture/app.svg
++++ b/docs/assets/architecture/app.svg
+@@ -41,11 +41,11 @@
+ </g>
+ <g class="n"><rect x="56" y="304" width="188" height="60" rx="12" fill="#0969da" stroke="none" stroke-width="1.5"/>
+ <text x="150.0" y="330.0" text-anchor="middle" font-size="15" font-weight="600" style="fill:#ffffff">SwiftUI 界面</text>
+-<text x="150.0" y="351.0" text-anchor="middle" font-size="12.5" style="fill:#ddf4ff">会话 · 探索 · 本地桌宠</text>
++<text x="150.0" y="351.0" text-anchor="middle" font-size="12.5" style="fill:#ddf4ff">会话 · 全局搜索 · 桌宠</text>
+ </g>
+ <g class="n"><rect x="256" y="304" width="188" height="68" rx="12" fill="#0969da" stroke="none" stroke-width="1.5"/>
+ <text x="350.0" y="325.0" text-anchor="middle" font-size="15" font-weight="600" style="fill:#ffffff">状态模型 · 后台保活</text>
+-<text x="350.0" y="346.0" text-anchor="middle" font-size="12.5" style="fill:#ddf4ff">SessionModel</text>
++<text x="350.0" y="346.0" text-anchor="middle" font-size="12.5" style="fill:#ddf4ff">SessionModel · ChatSearch</text>
+ <text x="350.0" y="364.0" text-anchor="middle" font-size="12.5" style="fill:#ddf4ff">BackgroundKeeper</text>
+ </g>
+ <g class="n"><rect x="456" y="304" width="188" height="60" rx="12" fill="#0969da" stroke="none" stroke-width="1.5"/>
+@@ -66,8 +66,9 @@
+ <text x="350.0" y="517.0" text-anchor="middle" font-size="12" class="m" style="fill:#59636e">/api/bot</text>
+ </g>
+ <g class="n"><rect x="456" y="468" width="188" height="64" rx="12" fill="#ddf4ff" stroke="#54aeff" stroke-width="1.5"/>
+-<text x="550.0" y="496.0" text-anchor="middle" font-size="15" font-weight="600" style="fill:#1f2328">我们的 iOS 插件接口</text>
+-<text x="550.0" y="517.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">/api/ios-call 等</text>
++<text x="550.0" y="487.0" text-anchor="middle" font-size="15" font-weight="600" style="fill:#1f2328">我们的 iOS 插件接口</text>
++<text x="550.0" y="508.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">ios-chat-search → sessionQuery</text>
++<text x="550.0" y="526.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">/api/ios-call 等</text>
+ </g>
+ <g class="n"><rect x="656" y="468" width="188" height="64" rx="12" fill="#ddf4ff" stroke="#54aeff" stroke-width="1.5"/>
+ <text x="750.0" y="496.0" text-anchor="middle" font-size="15" font-weight="600" style="fill:#1f2328">官方网页界面</text>
+diff --git a/docs/assets/architecture/details.mjs b/docs/assets/architecture/details.mjs
+index 49579b6..9e3962d 100644
+--- a/docs/assets/architecture/details.mjs
++++ b/docs/assets/architecture/details.mjs
+@@ -229,14 +229,14 @@ function appLayer() {
+   const watch = { x: col(3), y: sysY, w: w4, h: 60, kind: 'low', title: '手表 App', lines: ['`app/Watch`'] };
+   const state = { x: 56, y: 228, w: 788, h: 56, kind: 'app', title: '把状态交给系统扩展', lines: ['LiveActivityController · App Group 快照和列表 · WatchConnectivity'] };
+   const rowY = 304;
+-  const views = { x: col(0), y: rowY, w: w4, h: 60, kind: 'app', title: 'SwiftUI 界面', lines: ['会话 · 探索 · 本地桌宠'] };
+-  const models = { x: col(1), y: rowY, w: w4, h: 68, kind: 'app', title: '状态模型 · 后台保活', lines: ['SessionModel', 'BackgroundKeeper'] };
++  const views = { x: col(0), y: rowY, w: w4, h: 60, kind: 'app', title: 'SwiftUI 界面', lines: ['会话 · 全局搜索 · 桌宠'] };
++  const models = { x: col(1), y: rowY, w: w4, h: 68, kind: 'app', title: '状态模型 · 后台保活', lines: ['SessionModel · ChatSearch', 'BackgroundKeeper'] };
+   const client = { x: col(2), y: rowY, w: w4, h: 60, kind: 'app', title: 'EngineClient', lines: ['HTTP + 一条 WebSocket'] };
+   const web = { x: col(3), y: rowY, w: w4, h: 60, kind: 'app', title: '网页版（备用入口）', lines: ['WKWebView'] };
+   const engY = 468;
+   const api = { x: col(0), y: engY, w: w4, h: 64, kind: 'eng', title: 'DSH Web 接口', lines: ['`/api/<方法>`', '`/api/remote.mux`'] };
+   const bot = { x: col(1), y: engY, w: w4, h: 64, kind: 'eng', title: 'DS Bot', lines: ['`/api/bot`'] };
+-  const ios = { x: col(2), y: engY, w: w4, h: 64, kind: 'eng', title: '我们的 iOS 插件接口', lines: ['/api/ios-call 等'] };
++  const ios = { x: col(2), y: engY, w: w4, h: 64, kind: 'eng', title: '我们的 iOS 插件接口', lines: ['ios-chat-search → sessionQuery', '/api/ios-call 等'] };
+   const webui = { x: col(3), y: engY, w: w4, h: 64, kind: 'eng', title: '官方网页界面', lines: ['引擎自己提供'] };
+   return {
+     h: 570,
+diff --git a/docs/chat-search.md b/docs/chat-search.md
+new file mode 100644
+index 0000000..d9bd742
+--- /dev/null
++++ b/docs/chat-search.md
+@@ -0,0 +1,11 @@
++# 全部聊天记录搜索
++
++会话页和侧栏使用同一份 `ChatSearchModel`。标题匹配作为独立分区，内容检索使用本地已认证的只读接口 `/api/ios-chat-search`，不上传记录、不创建或恢复任务。
++
++- 普通会话（包括归档）、Bot 当前和较早私聊：通过已有 `sessionQuery` 读取语义消息并作字面内容检索，不限制 cwd 或 current surface，保留压缩前仍存于原始日志的消息。SQLite 的 unicode61 分词无法稳定找到中文句中词，因此此入口不依赖它的全文分词；无重复持久化索引。
++- 群聊：使用 DS Bot `group-search` 检索完整的可见聊天账本，不展示成员内部提示和工具日志。全局首屏每群显示最相关的一个结果，打开后可分页查看全部匹配内容。
++- 点击会话结果可查看全部匹配消息，再点击消息查看只读上下文并定位到命中处；可以继续打开原有完整会话。已归档记录允许搜索和查看片段，进入完整会话仍沿用原有的取消归档入口。
++- Bot 所有历史分段分别分页，最多四路读取；消息结果按时间排序，全局会话按创建时间倒序分页。全局游标绑定查询和会话目录，目录变化或部分历史损坏会显示重试入口，不伪装成无结果。扫描只在用户搜索期间运行，取消后不继续下一批；不增加后台轮询。
++- 电脑端保留原有标题搜索，不声称已检索未同步到本机的消息正文。附件二进制、已删除记录、模型思考和工具输出不作为聊天正文搜索。
++
++入口与数据流：`DrawerView → ChatSearchResults → ChatSearchMessages → ChatSearchContext`；引擎插件位于 `engine/plugins/ios-chat-search/`。后台保活、灵动岛、Siri 和 iCTRL 不参与搜索，也不由搜索启动。
+diff --git a/engine/ios.patch.yml b/engine/ios.patch.yml
+index 5a7ae30..90f9bf5 100644
+--- a/engine/ios.patch.yml
++++ b/engine/ios.patch.yml
+@@ -123,6 +123,8 @@
+     # keeping the app running off screen while a dev server is up.
+     - id: ios-jobs
+       name: ./plugins/ios-jobs/index.mjs
++    - id: ios-chat-search
++      name: ./plugins/ios-chat-search/index.mjs
+     # Voice calls from the app's call screen: a session on a call gets a note for the
+     # model each turn (answer briefly, aloud). The audio itself never reaches the engine.
+     - id: ios-call
+diff --git a/engine/plugins/ios-chat-search/index.mjs b/engine/plugins/ios-chat-search/index.mjs
+new file mode 100644
+index 0000000..82173bd
+--- /dev/null
++++ b/engine/plugins/ios-chat-search/index.mjs
+@@ -0,0 +1,116 @@
++// Authenticated, read-only access to the existing session-query corpus. Unlike
++// session/search this includes Bot parts, archived and compacted-away messages.
++import { extractSessionEventText } from '@deepseek-ai/dsh-session-query';
++import { createHash } from 'node:crypto';
++
++const messageTypes = ['user/message', 'assistant/message'];
++const filters = [{ kind: 'type', values: messageTypes }];
++const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
++const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
++const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
++function cursorFor(value, key) {
++  if (!value) return {};
++  try {
++    const cursor = JSON.parse(Buffer.from(value, 'base64url').toString());
++    if (cursor.key !== key) throw new Error();
++    return cursor;
++  } catch { throw new Error('INVALID_SEARCH_CURSOR'); }
++}
++function excerpt(text, query) {
++  const at = text.toLocaleLowerCase().indexOf(query.trim().split(/\s+/u)[0].toLocaleLowerCase());
++  const start = Math.max(0, at - 60);
++  return (start ? '…' : '') + Array.from(text.slice(start)).slice(0, 300).join('') + (text.length > start + 300 ? '…' : '');
++}
++const hit = (document, query) => {
++  const { text, ...record } = document;
++  return { ...record, snippet: excerpt(text, query) };
++};
++
++// unicode61 treats an entire Chinese sentence as one token. Its FTS query misses
++// arbitrary Chinese substrings, so use the domain's semantic literal-text scan.
++// Pages read at most four cold logs at once; nothing runs outside a user search.
++async function literalPage(service, query, sessionId, cursor, signal) {
++  const eventFilters = [...filters, { kind: 'text', text: query }];
++  if (sessionId) {
++    const key = fingerprint([query, sessionId]);
++    const page = cursorFor(cursor, key);
++    if (page.before !== undefined && (!Number.isSafeInteger(page.before) || page.before < 0)) throw new Error('INVALID_SEARCH_CURSOR');
++    signal?.throwIfAborted();
++    const all = (await service.filterEvents(sessionId, eventFilters)).filter(event => page.before === undefined || event.seq < page.before).reverse();
++    signal?.throwIfAborted();
++    const items = all.slice(0, 40).map(event => hit(event, query));
++    return { items, nextCursor: all.length > 40 ? encode({ key, before: items.at(-1).seq }) : undefined };
++  }
++  const sessions = (await service.listSessions(signal)).filter(item => item.header.origin !== 'subagent')
++    .sort((a, b) => b.header.createdAt - a.header.createdAt || a.header.id.localeCompare(b.header.id));
++  const key = fingerprint([query, sessions.map(item => item.header.id)]);
++  const page = cursorFor(cursor, key);
++  let offset = page.offset ?? 0;
++  if (!Number.isSafeInteger(offset) || offset < 0 || offset > sessions.length) throw new Error('INVALID_SEARCH_CURSOR');
++  const items = [];
++  const warnings = [];
++  while (offset < sessions.length && items.length < 40) {
++    signal?.throwIfAborted();
++    const chunk = sessions.slice(offset, offset + 4);
++    const reads = await Promise.allSettled(chunk.map(item => service.filterEvents(item.header.id, eventFilters)));
++    signal?.throwIfAborted();
++    for (const result of reads) {
++      offset += 1;
++      if (result.status === 'rejected') { warnings.push('部分会话记录读取失败'); continue; }
++      const matches = result.value;
++      if (matches.length) items.push(hit(matches.at(-1), query));
++      if (items.length === 40) break;
++    }
++  }
++  return { items, warnings: [...new Set(warnings)], nextCursor: offset < sessions.length ? encode({ key, offset }) : undefined };
++}
++
++export async function searchChat(service, params, signal) {
++  const sessionId = params.get('sessionId');
++  if (params.has('seq')) {
++    const seq = Number(params.get('seq'));
++    if (!sessionId || !Number.isSafeInteger(seq) || seq < 0) throw new Error('INVALID_SEARCH_TARGET');
++    const window = await service.readEvent({ sessionId, seq, before: 40, after: 40 }, signal);
++    if (!messageTypes.includes(window.target.type)) throw new Error('INVALID_SEARCH_TARGET');
++    return { items: window.events.filter(event => messageTypes.includes(event.type)).map(event => ({
++      sessionId, seq: event.seq, type: event.type, time: event.time,
++      text: extractSessionEventText(event), target: event.seq === seq,
++    })) };
++  }
++  const query = (params.get('query') ?? '').trim();
++  if (!query || query.length > 200) throw new Error('INVALID_SEARCH_QUERY');
++  const cursor = params.get('cursor') || undefined;
++  const page = await literalPage(service, query, sessionId, cursor, signal);
++  if (sessionId) return page;
++  const titles = await service.readTitleSnapshots(page.items.map(item => item.sessionId), signal);
++  return {
++    items: page.items.map((item, index) => ({
++      ...item,
++      title: titles[index]?.status === 'fulfilled' ? titles[index].value.title?.title : undefined,
++    })),
++    nextCursor: page.nextCursor,
++    warnings: page.warnings,
++  };
++}
++
++export default class IosChatSearch {
++  static inject = ['sessionQuery', 'connection'];
++  constructor(ctx) {
++    // The shared connection layer authenticates /api routes with the session cookie.
++    ctx.effect(() => ctx.connection.fetch.register({
++      path: '/api/ios-chat-search', methods: ['GET'], requestBody: 'buffered',
++      fetch: async request => {
++        try {
++          const result = await searchChat(ctx.sessionQuery, new URL(request.url).searchParams, request.signal);
++          return new Response(JSON.stringify(result), { headers });
++        } catch (error) {
++          if (request.signal.aborted) throw error;
++          const code = String(error.code ?? error.message ?? 'CHAT_SEARCH_FAILED');
++          return new Response(JSON.stringify({ error: { code, message: error.message } }), {
++            status: code.startsWith('INVALID_') ? 400 : code.includes('NOT_FOUND') ? 404 : 409, headers,
++          });
++        }
++      },
++    }), 'ios-chat-search: read-only history route');
++  }
++}
+diff --git a/engine/test/ios-chat-search.test.mjs b/engine/test/ios-chat-search.test.mjs
+new file mode 100644
+index 0000000..cf59cfa
+--- /dev/null
++++ b/engine/test/ios-chat-search.test.mjs
+@@ -0,0 +1,96 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { Context } from '@deepseek-ai/cordis';
++import { SessionStore } from '@deepseek-ai/dsh-session';
++import Query from '@deepseek-ai/dsh-session-query-sqlite';
++import Search, { searchChat } from '../plugins/ios-chat-search/index.mjs';
++import { searchGroupBook } from '../node_modules/ds-bot/src/host/group-search.js';
++
++const params = value => new URLSearchParams(value);
++async function setup(t) {
++  const ctx = new Context();
++  const sessions = await ctx.plugin(SessionStore);
++  const query = await ctx.plugin(Query, { path: ':memory:' });
++  t.after(async () => { await query.dispose(); await sessions.dispose(); });
++  return ctx;
++}
++function chat(ctx, id, text, reply = '助手回复 火星🐟') {
++  const session = ctx.sessions.create(id);
++  session.append([
++    ['turn/start', { turn: 1 }], ['step/start', { turn: 1, step: 1 }],
++    ['user/message', { id: `${id}-user`, role: 'user', source: { kind: 'human' }, content: [{ type: 'text', text }] }, { surfaceOp: 'append' }],
++    ['assistant/message', { turn: 1, step: 1, message: { id: `${id}-reply`, role: 'assistant', source: { kind: 'model', provider: 'test', model: 'test' }, content: [{ type: 'text', text: reply }] }, stream: [] }, { surfaceOp: 'append' }],
++    ['step/end', { turn: 1, step: 1 }], ['turn/end', { turn: 1, reason: { kind: 'completed' } }],
++  ]);
++  return session;
++}
++
++test('Chinese and emoji content in Bot parts without cwd and ordinary chats is searchable', async t => {
++  const ctx = await setup(t);
++  chat(ctx, 'normal', '预算猫咪🐟');
++  chat(ctx, 'bot-earlier-part', '历史猫咪🐟');
++  const page = await searchChat(ctx.sessionQuery, params({ query: '猫咪' }));
++  assert.deepEqual(page.items.map(x => x.sessionId).sort(), ['bot-earlier-part', 'normal']);
++  const reply = await searchChat(ctx.sessionQuery, params({ query: '火星' }));
++  assert.equal(reply.items.length, 2);
++  assert.ok(reply.items.every(x => x.type === 'assistant/message'));
++});
++
++test('a second cursor page reaches chats beyond the old 20-result ceiling', async t => {
++  const ctx = await setup(t);
++  for (let i = 0; i < 45; i++) chat(ctx, `chat-${i}`, `分页搜索 内容${i}`);
++  const first = await searchChat(ctx.sessionQuery, params({ query: '分页搜索' }));
++  assert.equal(first.items.length, 40);
++  assert.ok(first.nextCursor);
++  const second = await searchChat(ctx.sessionQuery, params({ query: '分页搜索', cursor: first.nextCursor }));
++  assert.equal(new Set([...first.items, ...second.items].map(x => x.sessionId)).size, 45);
++  assert.equal(second.nextCursor, undefined);
++});
++
++test('replaced history remains searchable and a hit resolves to full message context', async t => {
++  const ctx = await setup(t);
++  const session = chat(ctx, 'old', '压缩前的独特记录');
++  const original = session.snapshotEvents().find(x => x.type === 'user/message');
++  session.append([['user/message', { id: 'summary', role: 'user', source: { kind: 'human' }, content: [{ type: 'text', text: '摘要' }] }, {
++    surfaceOp: { op: 'replace', startSeq: original.seq, endSeq: original.seq }, sourceEventSeqs: [original.seq],
++  }]]);
++  const page = await searchChat(ctx.sessionQuery, params({ query: '独特记录', sessionId: 'old' }));
++  assert.equal(page.items[0].surface, 'shadowed');
++  const context = await searchChat(ctx.sessionQuery, params({ sessionId: 'old', seq: String(original.seq) }));
++  assert.equal(context.items.find(x => x.target).text, '压缩前的独特记录');
++  assert.ok(context.items.every(x => ['user/message', 'assistant/message'].includes(x.type)));
++  assert.equal(session.snapshotEvents().length, 7, 'a search must not append or resume a turn');
++});
++
++test('invalid targets, empty queries, and stale cursors surface errors', async t => {
++  const ctx = await setup(t);
++  await assert.rejects(searchChat(ctx.sessionQuery, params({ query: ' ' })), /INVALID_SEARCH_QUERY/);
++  await assert.rejects(searchChat(ctx.sessionQuery, params({ sessionId: 'x', seq: '-1' })), /INVALID_SEARCH_TARGET/);
++  await assert.rejects(searchChat(ctx.sessionQuery, params({ query: 'abc', cursor: 'invalid' })));
++});
++
++test('group ledger search covers user and Bot lines with complete pagination and neighbours', () => {
++  const records = Array.from({ length: 47 }, (_, i) => ({ seq: i + 1, time: i + 100, text: `群聊猫咪 ${i}`, ...(i % 2 ? { botId: 'bot', who: '大肥鱼' } : {}) }));
++  records.push({ seq: 48, event: 'notice', text: '群聊猫咪 内部事件' });
++  let before; const all = [];
++  do {
++    const page = searchGroupBook(records, '猫咪', { before });
++    all.push(...page.results);
++    if (!page.hasMore) break;
++    before = page.results.at(-1).seq;
++  } while (true);
++  assert.equal(new Set(all.map(x => x.seq)).size, 47);
++  assert.ok(all.some(x => x.botId === 'bot'));
++  assert.equal(all[0].before.seq, 46);
++  assert.ok(all.every(x => !x.text.includes('内部事件')));
++});
++
++test('search route registers only a read-only authenticated connection endpoint', async () => {
++  let route;
++  new Search({ sessionQuery: {}, effect: f => f(), connection: { fetch: { register: value => { route = value; } } } });
++  assert.equal(route.path, '/api/ios-chat-search');
++  assert.deepEqual(route.methods, ['GET']);
++  const response = await route.fetch(new Request('http://localhost/api/ios-chat-search?query='));
++  assert.equal(response.status, 400);
++  assert.equal(response.headers.get('cache-control'), 'no-store');
++});
+
