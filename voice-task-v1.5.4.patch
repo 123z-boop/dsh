@@ -681,7 +681,7 @@ index 98266d8..7d9da8e 100644
      APP_SHORTCUTS_ENABLE_FLEXIBLE_MATCHING: YES
      # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
 diff --git a/docs/assets/architecture/app.svg b/docs/assets/architecture/app.svg
-index 8fef2ed..6ea8d1b 100644
+index 8fef2ed..e77cd6b 100644
 --- a/docs/assets/architecture/app.svg
 +++ b/docs/assets/architecture/app.svg
 @@ -41,11 +41,11 @@
@@ -705,13 +705,13 @@ index 8fef2ed..6ea8d1b 100644
 -<text x="550.0" y="496.0" text-anchor="middle" font-size="15" font-weight="600" style="fill:#1f2328">我们的 iOS 插件接口</text>
 -<text x="550.0" y="517.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">/api/ios-call 等</text>
 +<text x="550.0" y="487.0" text-anchor="middle" font-size="15" font-weight="600" style="fill:#1f2328">我们的 iOS 插件接口</text>
-+<text x="550.0" y="508.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">ios-chat-search → sessionQuery</text>
-+<text x="550.0" y="526.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">/api/ios-call 等</text>
++<text x="550.0" y="508.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">ios-chat-search</text>
++<text x="550.0" y="526.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">sessionQuery · ios-call</text>
  </g>
  <g class="n"><rect x="656" y="468" width="188" height="64" rx="12" fill="#ddf4ff" stroke="#54aeff" stroke-width="1.5"/>
  <text x="750.0" y="496.0" text-anchor="middle" font-size="15" font-weight="600" style="fill:#1f2328">官方网页界面</text>
 diff --git a/docs/assets/architecture/details.mjs b/docs/assets/architecture/details.mjs
-index 49579b6..9e3962d 100644
+index 49579b6..1a79904 100644
 --- a/docs/assets/architecture/details.mjs
 +++ b/docs/assets/architecture/details.mjs
 @@ -229,14 +229,14 @@ function appLayer() {
@@ -728,7 +728,7 @@ index 49579b6..9e3962d 100644
    const api = { x: col(0), y: engY, w: w4, h: 64, kind: 'eng', title: 'DSH Web 接口', lines: ['`/api/<方法>`', '`/api/remote.mux`'] };
    const bot = { x: col(1), y: engY, w: w4, h: 64, kind: 'eng', title: 'DS Bot', lines: ['`/api/bot`'] };
 -  const ios = { x: col(2), y: engY, w: w4, h: 64, kind: 'eng', title: '我们的 iOS 插件接口', lines: ['/api/ios-call 等'] };
-+  const ios = { x: col(2), y: engY, w: w4, h: 64, kind: 'eng', title: '我们的 iOS 插件接口', lines: ['ios-chat-search → sessionQuery', '/api/ios-call 等'] };
++  const ios = { x: col(2), y: engY, w: w4, h: 64, kind: 'eng', title: '我们的 iOS 插件接口', lines: ['ios-chat-search', 'sessionQuery · ios-call'] };
    const webui = { x: col(3), y: engY, w: w4, h: 64, kind: 'eng', title: '官方网页界面', lines: ['引擎自己提供'] };
    return {
      h: 570,
